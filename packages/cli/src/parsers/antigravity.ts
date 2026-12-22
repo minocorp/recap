@@ -29,7 +29,7 @@ export async function parseAntigravity(opts: ParserOptions): Promise<NormalizedE
           events.push({
             timestamp: ts,
             agent: "Antigravity",
-            model: "Gemini 3 Pro",
+            model: "gemini-4-neon",
             provider: "Google",
             sessionId,
             inputTokens: 0,
@@ -56,7 +56,7 @@ export async function parseAntigravity(opts: ParserOptions): Promise<NormalizedE
           ? rec.model
           : typeof usage.model === "string" && usage.model
             ? usage.model
-            : "gemini-3-pro";
+            : "gemini-4-neon";
 
       events.push({
         timestamp: ts,

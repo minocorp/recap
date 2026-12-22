@@ -46,7 +46,7 @@ export async function parseExportArchive(opts: ParserOptions): Promise<Normalize
 
           const estTokens = Math.max(1, Math.round(text.length / 4));
           const meta = msg.metadata as Record<string, unknown> | undefined;
-          const model = typeof meta?.model_slug === "string" ? meta.model_slug : "gpt-4o";
+          const model = typeof meta?.model_slug === "string" ? meta.model_slug : "gpt-6.2-sol";
 
           events.push({
             timestamp: ts,
@@ -60,6 +60,7 @@ export async function parseExportArchive(opts: ParserOptions): Promise<Normalize
             cacheWriteTokens: 0,
             isUserPrompt: author === "user",
             promptSnippet: author === "user" ? redactText(text, 120) : undefined,
+            isEstimated: true,
           });
         }
       }
@@ -88,6 +89,7 @@ export async function parseExportArchive(opts: ParserOptions): Promise<Normalize
             cacheWriteTokens: 0,
             isUserPrompt: isHuman,
             promptSnippet: isHuman ? redactText(text, 120) : undefined,
+            isEstimated: true,
           });
         }
       }

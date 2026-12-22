@@ -1,19 +1,36 @@
 import {
-  buildTimelineView,
-  computeHourSummary,
-  computeScaleMetaphor,
-  formatCompactNumber,
-  formatShortDate,
-  formatUsd,
+  buildRecapViewModel,
   type Locale,
   type RecapData,
   type RecapVisibility,
 } from "@minocorp/recap-schema";
-import { DARK_CHART_THEME, LIGHT_CHART_THEME, drawHoursOnContext, drawTimelineOnContext } from "./charts";
+import {
+  DARK_CHART_THEME,
+  LIGHT_CHART_THEME,
+  MONO_FONT_STACK,
+  SANS_FONT_STACK,
+  drawHoursOnContext,
+  drawTimelineOnContext,
+} from "./charts";
 
 export type ShareMode = "poster" | "sticker" | "photo";
 export type ShareBg = "dark" | "light";
 export type StickerInk = "white" | "black";
+export type ShareRatio = "story" | "wide";
+export type ShareSlideKind = "summary" | "scale" | "timeline" | "hours" | "focus";
+export type PhotoAlign = "bottom" | "top";
+
+export interface ShareRenderOptions {
+  ratio: ShareRatio;
+  slide: ShareSlideKind;
+  mode: ShareMode;
+  bg: ShareBg;
+  ink: StickerInk;
+  photoAlign: PhotoAlign;
+  photoImg: HTMLImageElement | null;
+  showHandle: boolean;
+  showWatermark: boolean;
+}
 
 function drawDefaultAtmosphereBackdrop(ctx: CanvasRenderingContext2D, W: number, H: number) {
   const g = ctx.createLinearGradient(0, 0, W, H);
@@ -30,362 +47,391 @@ function drawDefaultAtmosphereBackdrop(ctx: CanvasRenderingContext2D, W: number,
   ctx.fillRect(0, 0, W, H);
 }
 
-export function renderStoryExportCanvas(
+function drawWrappedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxW: number,
+  lineHeight: number,
+  maxLines = 6,
+) {
+  const chars = text.split("");
+  let line = "";
+  let lineCount = 0;
+  let curY = y;
+
+  for (const ch of chars) {
+    const test = line + ch;
+    if (ctx.measureText(test).width > maxW && line) {
+      lineCount += 1;
+      if (lineCount >= maxLines) {
+        ctx.fillText(`${line.trimEnd()}…`, x, curY);
+        return curY + lineHeight;
+      }
+      ctx.fillText(line.trimEnd(), x, curY);
+      line = ch === " " ? "" : ch;
+      curY += lineHeight;
+    } else {
+      line = test;
+    }
+  }
+  if (line.trim()) {
+    ctx.fillText(line.trim(), x, curY);
+    curY += lineHeight;
+  }
+  return curY;
+}
+
+function drawBackdrop(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  opts: ShareRenderOptions,
+) {
+  if (opts.mode === "poster") {
+    ctx.fillStyle = opts.bg === "dark" ? "#09090B" : "#FFFFFF";
+    ctx.fillRect(0, 0, W, H);
+    return opts.bg === "dark" ? DARK_CHART_THEME : LIGHT_CHART_THEME;
+  }
+  if (opts.mode === "sticker") {
+    return opts.ink === "white" ? DARK_CHART_THEME : LIGHT_CHART_THEME;
+  }
+  // Photo overlay
+  if (opts.photoImg) {
+    const img = opts.photoImg;
+    const ir = img.width / img.height;
+    const cr = W / H;
+    let sx = 0;
+    let sy = 0;
+    let sw = img.width;
+    let sh = img.height;
+    if (ir > cr) {
+      sw = img.height * cr;
+      sx = (img.width - sw) / 2;
+    } else {
+      sh = img.width / cr;
+      sy = (img.height - sh) / 2;
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+  } else {
+    drawDefaultAtmosphereBackdrop(ctx, W, H);
+  }
+  const scrim = ctx.createLinearGradient(0, 0, 0, H);
+  if (opts.photoAlign === "top") {
+    scrim.addColorStop(0, "rgba(0,0,0,0.72)");
+    scrim.addColorStop(0.55, "rgba(0,0,0,0.14)");
+    scrim.addColorStop(1, "rgba(0,0,0,0.42)");
+  } else {
+    scrim.addColorStop(0, "rgba(0,0,0,0.34)");
+    scrim.addColorStop(0.42, "rgba(0,0,0,0.08)");
+    scrim.addColorStop(1, "rgba(0,0,0,0.74)");
+  }
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, 0, W, H);
+  return DARK_CHART_THEME;
+}
+
+export function renderShareCanvas(
   canvas: HTMLCanvasElement,
   recap: RecapData,
   visibility: RecapVisibility,
   locale: Locale,
-  opts: {
-    mode: ShareMode;
-    bg: ShareBg;
-    ink: StickerInk;
-    photoImg: HTMLImageElement | null;
-  },
+  opts: ShareRenderOptions,
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
-  const W = 1080;
-  const H = 1920;
+  const isWide = opts.ratio === "wide";
+  const W = isWide ? 1600 : 1080;
+  const H = isWide ? 900 : 1920;
   canvas.width = W;
   canvas.height = H;
   ctx.clearRect(0, 0, W, H);
 
+  const vm = buildRecapViewModel(recap, locale, visibility);
   const isKo = locale === "ko";
-  const timeline = buildTimelineView(recap, locale);
-  const hourSummary = computeHourSummary(recap.activity.byHour);
-  const topModel = recap.breakdown.models[0]?.name ?? "AI";
-  const showCost = visibility.showCost && recap.tokens.estimatedApiCostUsd !== undefined;
-  const showHours = visibility.showHours && hourSummary !== null;
+  const theme = drawBackdrop(ctx, W, H, opts);
 
-  let theme = opts.bg === "dark" ? DARK_CHART_THEME : LIGHT_CHART_THEME;
-
-  if (opts.mode === "poster") {
-    ctx.fillStyle = opts.bg === "dark" ? "#09090B" : "#FFFFFF";
-    ctx.fillRect(0, 0, W, H);
-  } else if (opts.mode === "sticker") {
-    theme = opts.ink === "white" ? DARK_CHART_THEME : LIGHT_CHART_THEME;
-  } else {
-    theme = DARK_CHART_THEME;
-    if (opts.photoImg) {
-      const img = opts.photoImg;
-      const ir = img.width / img.height;
-      const cr = W / H;
-      let sx = 0;
-      let sy = 0;
-      let sw = img.width;
-      let sh = img.height;
-      if (ir > cr) {
-        sw = img.height * cr;
-        sx = (img.width - sw) / 2;
-      } else {
-        sh = img.width / cr;
-        sy = (img.height - sh) / 2;
-      }
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
-    } else {
-      drawDefaultAtmosphereBackdrop(ctx, W, H);
-    }
-    const scrim = ctx.createLinearGradient(0, 0, 0, H);
-    scrim.addColorStop(0, "rgba(0,0,0,0.34)");
-    scrim.addColorStop(0.45, "rgba(0,0,0,0.06)");
-    scrim.addColorStop(1, "rgba(0,0,0,0.68)");
-    ctx.fillStyle = scrim;
-    ctx.fillRect(0, 0, W, H);
-  }
-
-  const pad = 88;
-  ctx.textBaseline = "top";
-
-  // Top Header (Space-between, zero middle dots)
-  ctx.fillStyle = theme.fg;
-  ctx.font = '600 34px -apple-system, "SF Pro Display", sans-serif';
-  ctx.textAlign = "left";
-  ctx.fillText(`@${recap.profile.handle}`, pad, pad);
-
-  ctx.fillStyle = theme.muted;
-  ctx.font = '500 30px "SF Mono", ui-monospace, monospace';
-  ctx.textAlign = "right";
-  ctx.fillText(`RECAP ${recap.year}`, W - pad, pad + 3);
-  ctx.textAlign = "left";
-
-  // Hero Metric Block
-  const heroY = opts.mode === "poster" ? 260 : 880;
-  ctx.fillStyle = theme.fg;
-  ctx.font = '700 144px -apple-system, "SF Pro Display", sans-serif';
-  ctx.fillText(formatCompactNumber(recap.tokens.total), pad, heroY);
-
-  ctx.fillStyle = theme.muted;
-  ctx.font = '500 32px -apple-system, "Apple SD Gothic Neo", sans-serif';
-  ctx.fillText(
-    isKo ? `${recap.year}년 AI와 오간 토큰` : `Tokens exchanged with AI in ${recap.year}`,
-    pad,
-    heroY + 164,
-  );
-
-  if (showCost) {
-    ctx.textAlign = "right";
-    ctx.fillStyle = theme.muted;
-    ctx.font = '500 26px "SF Mono", ui-monospace, monospace';
-    ctx.fillText("API VALUE", W - pad, heroY + 38);
-    ctx.fillStyle = theme.fg;
-    ctx.font = '600 52px "SF Mono", ui-monospace, monospace';
-    ctx.fillText(formatUsd(recap.tokens.estimatedApiCostUsd), W - pad, heroY + 78);
-    ctx.textAlign = "left";
-  }
-
-  // Main Semantic Color Horizontal Timeline
-  const chartY = opts.mode === "poster" ? 640 : 1140;
-  const chartH = opts.mode === "poster" ? 600 : 380;
-  drawTimelineOnContext(ctx, pad, chartY, W - pad * 2, chartH, timeline, locale, theme, {
-    compactLabels: true,
-    scale: 2,
-  });
-
-  // Agent Legend in Poster mode
-  if (opts.mode === "poster" && timeline.legend.length > 0) {
-    let lx = pad;
-    const ly = 1320;
-    for (const item of timeline.legend.slice(0, 4)) {
-      const txt = `${item.name}  ${item.share}%`;
-      ctx.font = '500 26px -apple-system, "Apple SD Gothic Neo", sans-serif';
-      const wTxt = ctx.measureText(txt).width;
-      if (lx + wTxt + 50 > W - pad) break;
-      ctx.fillStyle = item.color;
-      ctx.fillRect(lx, ly + 4, 20, 20);
-      ctx.fillStyle = theme.fg;
-      ctx.textAlign = "left";
-      ctx.fillText(txt, lx + 32, ly);
-      lx += wTxt + 68;
-    }
-  }
-
-  // Bottom 3 aligned stats
-  ctx.fillStyle = theme.faint;
-  ctx.fillRect(pad, 1590, W - pad * 2, 2);
-
-  const shortModel = topModel.replace(/^Claude\s+/i, "").slice(0, 18);
-  const cols = [
-    { l: isKo ? "활동일" : "ACTIVE", v: `${recap.activity.activeDays}d` },
-    { l: isKo ? "주력 모델" : "TOP MODEL", v: shortModel },
-    showHours
-      ? { l: isKo ? "피크 시간" : "PEAK HOUR", v: hourSummary!.peakLabel }
-      : { l: isKo ? "최장 연속" : "STREAK", v: `${recap.activity.longestStreakDays}d` },
-  ];
-
-  cols.forEach((col, i) => {
-    ctx.textAlign = i === 2 ? "right" : "left";
-    const x = i === 0 ? pad : i === 1 ? pad + 260 : W - pad;
-    ctx.fillStyle = theme.muted;
-    ctx.font = '500 26px "SF Mono", ui-monospace, monospace';
-    ctx.fillText(col.l, x, 1640);
-    ctx.fillStyle = theme.fg;
-    ctx.font = '600 44px -apple-system, "SF Pro Display", sans-serif';
-    ctx.fillText(col.v, x, 1684);
-  });
-  ctx.textAlign = "left";
-}
-
-export function renderFeedFrameCanvas(
-  canvas: HTMLCanvasElement,
-  frameIndex: 0 | 1 | 2 | 3,
-  recap: RecapData,
-  visibility: RecapVisibility,
-  locale: Locale,
-  bg: ShareBg,
-) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-
-  const W = 1080;
-  const H = 1350;
-  canvas.width = W;
-  canvas.height = H;
-  const isKo = locale === "ko";
-  const theme = bg === "dark" ? DARK_CHART_THEME : LIGHT_CHART_THEME;
-
-  ctx.fillStyle = bg === "dark" ? "#09090B" : "#FFFFFF";
-  ctx.fillRect(0, 0, W, H);
-
-  const pad = 80;
+  const pad = isWide ? 84 : 88;
   ctx.textBaseline = "top";
 
   // Top Header
-  ctx.fillStyle = theme.fg;
-  ctx.font = '600 30px -apple-system, "SF Pro Display", sans-serif';
-  ctx.textAlign = "left";
-  ctx.fillText(`@${recap.profile.handle}`, pad, pad);
+  if (opts.showHandle) {
+    ctx.fillStyle = theme.fg;
+    ctx.font = `600 ${isWide ? 30 : 34}px ${SANS_FONT_STACK}`;
+    ctx.textAlign = "left";
+    ctx.fillText(`@${vm.handle}`, pad, pad);
+  }
 
   ctx.fillStyle = theme.muted;
-  ctx.font = '500 28px "SF Mono", ui-monospace, monospace';
+  ctx.font = `500 ${isWide ? 26 : 30}px ${MONO_FONT_STACK}`;
   ctx.textAlign = "right";
-  ctx.fillText(`0${frameIndex + 1} / 04`, W - pad, pad + 2);
+  ctx.fillText(`RECAP ${vm.year}`, W - pad, pad + 3);
   ctx.textAlign = "left";
 
-  const timeline = buildTimelineView(recap, locale);
-  const hourSummary = computeHourSummary(recap.activity.byHour);
-
-  if (frameIndex === 0) {
-    // Scale
+  if (isWide) {
+    // 16:9 Wide Card (X / Slack / Discord)
     ctx.fillStyle = theme.fg;
-    ctx.font = '700 164px -apple-system, "SF Pro Display", sans-serif';
-    ctx.fillText(formatCompactNumber(recap.tokens.total), pad, 390);
-
-    ctx.fillStyle = theme.fg;
-    ctx.font = '500 40px -apple-system, "Apple SD Gothic Neo", sans-serif';
-    ctx.fillText(isKo ? `${recap.year}년 AI와 오간 토큰` : `Tokens with AI in ${recap.year}`, pad, 580);
+    ctx.font = `700 132px ${SANS_FONT_STACK}`;
+    ctx.fillText(vm.totalTokensCompact, pad, 210);
 
     ctx.fillStyle = theme.muted;
-    ctx.font = '400 32px -apple-system, "Apple SD Gothic Neo", sans-serif';
-    ctx.fillText(computeScaleMetaphor(recap.tokens.total, locale), pad, 650);
-
-    ctx.fillStyle = theme.faint;
-    ctx.fillRect(pad, 1080, W - pad * 2, 2);
+    ctx.font = `500 28px ${SANS_FONT_STACK}`;
+    ctx.fillText(
+      isKo ? `${vm.year}년 AI와 오간 토큰` : `Tokens exchanged with AI in ${vm.year}`,
+      pad,
+      362,
+    );
 
     ctx.fillStyle = theme.muted;
-    ctx.font = '500 26px "SF Mono", ui-monospace, monospace';
-    ctx.fillText(isKo ? "활동일" : "ACTIVE DAYS", pad, 1124);
-    ctx.fillStyle = theme.fg;
-    ctx.font = '600 48px "SF Mono", ui-monospace, monospace';
-    ctx.fillText(`${recap.activity.activeDays}d`, pad, 1168);
+    ctx.font = `400 24px ${SANS_FONT_STACK}`;
+    ctx.fillText(vm.dateSpan, pad, 412);
 
-    if (visibility.showCost && recap.tokens.estimatedApiCostUsd !== undefined) {
-      ctx.textAlign = "right";
-      ctx.fillStyle = theme.muted;
-      ctx.font = '500 26px "SF Mono", ui-monospace, monospace';
-      ctx.fillText(isKo ? "API 환산" : "API VALUE", W - pad, 1124);
+    drawTimelineOnContext(ctx, 820, 210, W - 820 - pad, 340, vm.timeline, locale, theme, {
+      compactLabels: true,
+      scale: 1.5,
+    });
+
+    // Legend under chart
+    let lx = 820;
+    const ly = 576;
+    for (const item of vm.timeline.legend.slice(0, 3)) {
+      const txt = `${item.name} ${item.share}%`;
+      ctx.font = `500 21px ${SANS_FONT_STACK}`;
+      const wTxt = ctx.measureText(txt).width;
+      if (lx + wTxt + 40 > W - pad) break;
+      ctx.fillStyle = item.color;
+      ctx.fillRect(lx, ly + 4, 15, 15);
       ctx.fillStyle = theme.fg;
-      ctx.font = '600 48px "SF Mono", ui-monospace, monospace';
-      ctx.fillText(formatUsd(recap.tokens.estimatedApiCostUsd), W - pad, 1168);
+      ctx.fillText(txt, lx + 24, ly);
+      lx += wTxt + 48;
+    }
+
+    // Bottom 4-col bar
+    ctx.fillStyle = theme.faint;
+    ctx.fillRect(pad, 676, W - pad * 2, 2);
+
+    const cols = [
+      { l: isKo ? "활동일" : "ACTIVE DAYS", v: `${recap.activity.activeDays}d` },
+      ...(vm.showCost ? [{ l: isKo ? "API 환산" : "API VALUE", v: vm.apiValueFormatted }] : []),
+      { l: isKo ? "주력 모델" : "TOP MODEL", v: vm.topModelShortName },
+      vm.showHours && vm.hourSummary
+        ? { l: isKo ? "피크 시간" : "PEAK HOUR", v: vm.hourSummary.peakLabel }
+        : { l: isKo ? "최장 연속" : "STREAK", v: `${recap.activity.longestStreakDays}d` },
+    ];
+
+    const colSpan = (W - pad * 2) / cols.length;
+    cols.forEach((col, i) => {
+      const isLast = i === cols.length - 1;
+      ctx.textAlign = isLast ? "right" : "left";
+      const x = isLast ? W - pad : pad + i * colSpan;
+      ctx.fillStyle = theme.muted;
+      ctx.font = `500 21px ${MONO_FONT_STACK}`;
+      ctx.fillText(col.l, x, 712);
+      ctx.fillStyle = theme.fg;
+      ctx.font = `600 38px ${SANS_FONT_STACK}`;
+      ctx.fillText(col.v, x, 748);
+    });
+    ctx.textAlign = "left";
+
+    if (opts.showWatermark) {
+      ctx.fillStyle = theme.muted;
+      ctx.globalAlpha = 0.55;
+      ctx.font = `500 20px ${MONO_FONT_STACK}`;
+      ctx.textAlign = "right";
+      ctx.fillText("recap.minocorp.io", W - pad, H - 52);
+      ctx.globalAlpha = 1;
       ctx.textAlign = "left";
     }
-  } else if (frameIndex === 1) {
-    // Monthly AI Shift
-    const topModel = recap.breakdown.models[0]?.name ?? "AI";
+    return;
+  }
+
+  // 9:16 Story Card (1080x1920)
+  const slide = opts.mode === "poster" ? opts.slide : "summary";
+
+  if (slide === "scale") {
     ctx.fillStyle = theme.muted;
-    ctx.font = '500 28px -apple-system, "Apple SD Gothic Neo", sans-serif';
-    ctx.fillText(isKo ? "에이전트 변화" : "AI Stack Shift", pad, 210);
+    ctx.font = `500 30px ${SANS_FONT_STACK}`;
+    ctx.fillText(vm.dateSpan, pad, 260);
 
     ctx.fillStyle = theme.fg;
-    ctx.font = '600 58px -apple-system, "SF Pro Display", sans-serif';
-    ctx.fillText(topModel, pad, 260);
+    ctx.font = `700 180px ${SANS_FONT_STACK}`;
+    ctx.fillText(vm.totalTokensCompact, pad, 620);
 
-    drawTimelineOnContext(ctx, pad, 420, W - pad * 2, 540, timeline, locale, theme, {
+    ctx.fillStyle = theme.fg;
+    ctx.font = `500 40px ${SANS_FONT_STACK}`;
+    ctx.fillText(isKo ? `${vm.year}년 AI와 오간 토큰` : `Tokens with AI in ${vm.year}`, pad, 830);
+
+    ctx.fillStyle = theme.muted;
+    ctx.font = `400 34px ${SANS_FONT_STACK}`;
+    drawWrappedText(ctx, vm.metaphor, pad, 910, W - pad * 2, 52, 3);
+
+    ctx.fillStyle = theme.faint;
+    ctx.fillRect(pad, 1520, W - pad * 2, 2);
+
+    ctx.fillStyle = theme.muted;
+    ctx.font = `500 28px ${MONO_FONT_STACK}`;
+    ctx.fillText(isKo ? "활동일" : "ACTIVE DAYS", pad, 1568);
+    ctx.fillStyle = theme.fg;
+    ctx.font = `600 54px ${MONO_FONT_STACK}`;
+    ctx.fillText(`${recap.activity.activeDays}d`, pad, 1614);
+
+    if (vm.showCost) {
+      ctx.textAlign = "right";
+      ctx.fillStyle = theme.muted;
+      ctx.font = `500 28px ${MONO_FONT_STACK}`;
+      ctx.fillText(isKo ? "API 환산" : "API VALUE", W - pad, 1568);
+      ctx.fillStyle = theme.fg;
+      ctx.font = `600 54px ${MONO_FONT_STACK}`;
+      ctx.fillText(vm.apiValueFormatted, W - pad, 1614);
+      ctx.textAlign = "left";
+    }
+  } else if (slide === "hours" && vm.showHours && vm.hourSummary && recap.activity.byHour) {
+    ctx.fillStyle = theme.muted;
+    ctx.font = `500 30px ${SANS_FONT_STACK}`;
+    ctx.fillText(isKo ? "가장 집중한 시간" : "Peak focus hour", pad, 260);
+
+    ctx.fillStyle = theme.fg;
+    ctx.font = `700 144px ${MONO_FONT_STACK}`;
+    ctx.fillText(vm.hourSummary.peakLabel, pad, 320);
+
+    ctx.fillStyle = "#E07A5F";
+    ctx.font = `600 40px ${SANS_FONT_STACK}`;
+    ctx.fillText(isKo ? vm.hourSummary.peakPeriodKo : vm.hourSummary.peakPeriodEn, pad, 492);
+
+    drawHoursOnContext(ctx, pad, 740, W - pad * 2, 540, recap.activity.byHour, theme, 2);
+
+    ctx.fillStyle = theme.faint;
+    ctx.fillRect(pad, 1520, W - pad * 2, 2);
+
+    vm.hourSummary.quadrants.forEach((q, idx) => {
+      const x = pad + idx * 230;
+      ctx.fillStyle = theme.muted;
+      ctx.font = `500 28px ${SANS_FONT_STACK}`;
+      ctx.fillText(isKo ? q.ko : q.en, x, 1568);
+      ctx.fillStyle = theme.fg;
+      ctx.font = `600 46px ${MONO_FONT_STACK}`;
+      ctx.fillText(`${q.pct}%`, x, 1616);
+    });
+  } else if (slide === "focus") {
+    ctx.fillStyle = theme.muted;
+    ctx.font = `500 30px ${SANS_FONT_STACK}`;
+    ctx.fillText(isKo ? "작업 패턴 요약" : "Work pattern", pad, 260);
+
+    ctx.fillStyle = theme.fg;
+    ctx.font = `400 50px ${SANS_FONT_STACK}`;
+    drawWrappedText(ctx, vm.observation, pad, 340, W - pad * 2, 76, 6);
+
+    if (vm.showFocusAreas) {
+      ctx.fillStyle = theme.faint;
+      ctx.fillRect(pad, 1140, W - pad * 2, 2);
+      ctx.fillStyle = theme.muted;
+      ctx.font = `500 28px ${SANS_FONT_STACK}`;
+      ctx.fillText(isKo ? "주요 작업 영역" : "Primary focus areas", pad, 1190);
+
+      let fy = 1270;
+      for (const area of vm.focusAreas.slice(0, 4)) {
+        ctx.fillStyle = theme.fg;
+        ctx.font = `500 34px ${SANS_FONT_STACK}`;
+        ctx.textAlign = "left";
+        ctx.fillText(area.label, pad, fy);
+        ctx.fillStyle = theme.muted;
+        ctx.font = `500 32px ${MONO_FONT_STACK}`;
+        ctx.textAlign = "right";
+        ctx.fillText(`${area.share}%`, W - pad, fy + 2);
+        ctx.textAlign = "left";
+
+        ctx.fillStyle = theme.faint;
+        ctx.fillRect(pad, fy + 52, W - pad * 2, 12);
+        ctx.fillStyle = theme.fg;
+        ctx.fillRect(pad, fy + 52, ((W - pad * 2) * Math.min(100, area.share)) / 100, 12);
+        fy += 112;
+      }
+    }
+  } else {
+    // Summary or Timeline Poster / Sticker / Photo Overlay
+    const isTopAlignedPhoto = opts.mode === "photo" && opts.photoAlign === "top";
+    const heroY = opts.mode === "poster" ? 260 : isTopAlignedPhoto ? 220 : 850;
+    ctx.fillStyle = theme.fg;
+    ctx.font = `700 144px ${SANS_FONT_STACK}`;
+    ctx.fillText(vm.totalTokensCompact, pad, heroY);
+
+    ctx.fillStyle = theme.muted;
+    ctx.font = `500 32px ${SANS_FONT_STACK}`;
+    ctx.fillText(
+      isKo ? `${vm.year}년 AI와 오간 토큰` : `Tokens exchanged with AI in ${vm.year}`,
+      pad,
+      heroY + 164,
+    );
+
+    if (vm.showCost) {
+      ctx.textAlign = "right";
+      ctx.fillStyle = theme.muted;
+      ctx.font = `500 26px ${MONO_FONT_STACK}`;
+      ctx.fillText("API VALUE", W - pad, heroY + 38);
+      ctx.fillStyle = theme.fg;
+      ctx.font = `600 52px ${MONO_FONT_STACK}`;
+      ctx.fillText(vm.apiValueFormatted, W - pad, heroY + 78);
+      ctx.textAlign = "left";
+    }
+
+    const chartY = opts.mode === "poster" ? 640 : isTopAlignedPhoto ? 490 : 1120;
+    const chartH = opts.mode === "poster" ? 600 : 380;
+    drawTimelineOnContext(ctx, pad, chartY, W - pad * 2, chartH, vm.timeline, locale, theme, {
       compactLabels: true,
       scale: 2,
     });
 
-    let lx = pad;
-    const ly = 1090;
-    for (const item of timeline.legend.slice(0, 4)) {
-      const txt = `${item.name}  ${item.share}%`;
-      ctx.font = '500 28px -apple-system, "Apple SD Gothic Neo", sans-serif';
-      const wTxt = ctx.measureText(txt).width;
-      if (lx + wTxt + 50 > W - pad) break;
-      ctx.fillStyle = item.color;
-      ctx.fillRect(lx, ly + 4, 22, 22);
-      ctx.fillStyle = theme.fg;
-      ctx.fillText(txt, lx + 34, ly);
-      lx += wTxt + 68;
-    }
-  } else if (frameIndex === 2) {
-    // 24h Rhythm or Peak Day
-    if (visibility.showHours && hourSummary && recap.activity.byHour) {
-      ctx.fillStyle = theme.muted;
-      ctx.font = '500 28px -apple-system, "Apple SD Gothic Neo", sans-serif';
-      ctx.fillText(isKo ? "가장 집중한 시간" : "Peak Focus Hour", pad, 210);
-
-      ctx.fillStyle = theme.fg;
-      ctx.font = '700 116px "SF Mono", ui-monospace, monospace';
-      ctx.fillText(hourSummary.peakLabel, pad, 260);
-
-      drawHoursOnContext(ctx, pad, 480, W - pad * 2, 460, recap.activity.byHour, theme, 2);
-
-      ctx.fillStyle = theme.faint;
-      ctx.fillRect(pad, 1060, W - pad * 2, 2);
-
-      hourSummary.quadrants.forEach((q, idx) => {
-        const x = pad + idx * 235;
-        ctx.fillStyle = theme.muted;
-        ctx.font = '500 26px -apple-system, "Apple SD Gothic Neo", sans-serif';
-        ctx.fillText(isKo ? q.ko : q.en, x, 1106);
+    if (opts.mode === "poster" && vm.timeline.legend.length > 0) {
+      let lx = pad;
+      const ly = 1320;
+      for (const item of vm.timeline.legend.slice(0, 4)) {
+        const txt = `${item.name}  ${item.share}%`;
+        ctx.font = `500 26px ${SANS_FONT_STACK}`;
+        const wTxt = ctx.measureText(txt).width;
+        if (lx + wTxt + 50 > W - pad) break;
+        ctx.fillStyle = item.color;
+        ctx.fillRect(lx, ly + 4, 20, 20);
         ctx.fillStyle = theme.fg;
-        ctx.font = '600 44px "SF Mono", ui-monospace, monospace';
-        ctx.fillText(`${q.pct}%`, x, 1148);
-      });
-    } else {
-      ctx.fillStyle = theme.muted;
-      ctx.font = '500 28px -apple-system, "Apple SD Gothic Neo", sans-serif';
-      ctx.fillText(isKo ? "최장 연속 기록" : "Longest Streak", pad, 340);
-
-      ctx.fillStyle = theme.fg;
-      ctx.font = '700 148px "SF Mono", ui-monospace, monospace';
-      ctx.fillText(`${recap.activity.longestStreakDays}d`, pad, 400);
-
-      if (recap.activity.peakDay) {
-        ctx.fillStyle = theme.muted;
-        ctx.font = '500 32px -apple-system, "Apple SD Gothic Neo", sans-serif';
-        ctx.fillText(
-          `${isKo ? "피크 데이" : "Peak Day"}  ${formatShortDate(recap.activity.peakDay.date, locale)}  (${formatCompactNumber(recap.activity.peakDay.tokens)})`,
-          pad,
-          620,
-        );
+        ctx.textAlign = "left";
+        ctx.fillText(txt, lx + 32, ly);
+        lx += wTxt + 68;
       }
     }
-  } else {
-    // Observation & Focus Areas
+
+    const statsY = isTopAlignedPhoto ? 960 : 1580;
+    ctx.fillStyle = theme.faint;
+    ctx.fillRect(pad, statsY, W - pad * 2, 2);
+
+    const cols = [
+      { l: isKo ? "활동일" : "ACTIVE", v: `${recap.activity.activeDays}d` },
+      { l: isKo ? "주력 모델" : "TOP MODEL", v: vm.topModelShortName },
+      vm.showHours && vm.hourSummary
+        ? { l: isKo ? "피크 시간" : "PEAK HOUR", v: vm.hourSummary.peakLabel }
+        : { l: isKo ? "최장 연속" : "STREAK", v: `${recap.activity.longestStreakDays}d` },
+    ];
+
+    cols.forEach((col, i) => {
+      ctx.textAlign = i === 2 ? "right" : "left";
+      const x = i === 0 ? pad : i === 1 ? pad + 260 : W - pad;
+      ctx.fillStyle = theme.muted;
+      ctx.font = `500 26px ${MONO_FONT_STACK}`;
+      ctx.fillText(col.l, x, statsY + 46);
+      ctx.fillStyle = theme.fg;
+      ctx.font = `600 44px ${SANS_FONT_STACK}`;
+      ctx.fillText(col.v, x, statsY + 90);
+    });
+    ctx.textAlign = "left";
+  }
+
+  if (opts.showWatermark) {
     ctx.fillStyle = theme.muted;
-    ctx.font = '500 28px -apple-system, "Apple SD Gothic Neo", sans-serif';
-    ctx.fillText(isKo ? "작업 패턴 요약" : "Work Pattern", pad, 220);
-
-    const obs =
-      locale === "en" && recap.narrative?.observationEn
-        ? recap.narrative.observationEn
-        : recap.narrative?.observation ??
-          (isKo
-            ? `${recap.activity.activeDays}일 동안 ${formatCompactNumber(recap.tokens.total)} 토큰을 주고받았습니다.`
-            : `Exchanged ${formatCompactNumber(recap.tokens.total)} tokens across ${recap.activity.activeDays} active days.`);
-
-    // Simple line wrapper for canvas
-    ctx.fillStyle = theme.fg;
-    ctx.font = '400 44px -apple-system, "Apple SD Gothic Neo", sans-serif';
-    const maxW = W - pad * 2;
-    const words = obs.split(" ");
-    let line = "";
-    let y = 300;
-    for (const word of words) {
-      const test = line ? `${line} ${word}` : word;
-      if (ctx.measureText(test).width > maxW && line) {
-        ctx.fillText(line, pad, y);
-        line = word;
-        y += 66;
-      } else {
-        line = test;
-      }
-    }
-    if (line) ctx.fillText(line, pad, y);
-
-    if (visibility.showFocusAreas && recap.breakdown.focusAreas && recap.breakdown.focusAreas.length > 0) {
-      ctx.fillStyle = theme.faint;
-      ctx.fillRect(pad, 860, W - pad * 2, 2);
-
-      ctx.fillStyle = theme.muted;
-      ctx.font = '500 26px -apple-system, "Apple SD Gothic Neo", sans-serif';
-      ctx.fillText(isKo ? "주요 작업 영역" : "Primary Focus Areas", pad, 900);
-
-      let fy = 964;
-      for (const area of recap.breakdown.focusAreas.slice(0, 3)) {
-        ctx.fillStyle = theme.fg;
-        ctx.font = '500 34px -apple-system, "Apple SD Gothic Neo", sans-serif';
-        ctx.textAlign = "left";
-        ctx.fillText(locale === "en" && area.labelEn ? area.labelEn : area.label, pad, fy);
-        ctx.fillStyle = theme.muted;
-        ctx.font = '500 32px "SF Mono", ui-monospace, monospace';
-        ctx.textAlign = "right";
-        ctx.fillText(`${area.share}%`, W - pad, fy + 2);
-        ctx.textAlign = "left";
-        fy += 74;
-      }
-    }
+    ctx.globalAlpha = 0.52;
+    ctx.font = `500 24px ${MONO_FONT_STACK}`;
+    ctx.textAlign = "center";
+    ctx.fillText("recap.minocorp.io", W / 2, H - 72);
+    ctx.globalAlpha = 1;
+    ctx.textAlign = "left";
   }
 }

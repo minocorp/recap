@@ -1,5 +1,17 @@
 import { z } from "zod";
 
+export const HANDLE_REGEX = /^[\p{L}\p{N}._-]{1,32}$/u;
+
+export function sanitizeHandle(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/^@+/, "")
+    .replace(/[^\p{L}\p{N}._-]+/gu, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 32);
+  return cleaned || "me";
+}
+
 export const AgentBreakdownItemSchema = z.object({
   name: z.string().min(1).max(80),
   tokens: z.number().nonnegative(),
@@ -16,8 +28,8 @@ export const ModelBreakdownItemSchema = z.object({
 });
 
 export const FocusAreaItemSchema = z.object({
-  label: z.string().min(1).max(80),
-  labelEn: z.string().max(80).optional(),
+  label: z.string().trim().min(1).max(80),
+  labelEn: z.string().trim().max(80).optional(),
   share: z.number().min(0).max(100),
   sessions: z.number().int().nonnegative().optional(),
 });
@@ -49,9 +61,9 @@ export const VisibilitySchema = z.object({
 });
 
 export const NarrativeSchema = z.object({
-  observation: z.string().min(1).max(500),
-  observationEn: z.string().max(500).optional(),
-  highlights: z.array(z.string().min(1).max(180)).max(3).optional(),
+  observation: z.string().trim().min(1).max(500),
+  observationEn: z.string().trim().max(500).optional(),
+  highlights: z.array(z.string().trim().min(1).max(180)).max(3).optional(),
 });
 
 export const GitStatsSchema = z.object({
@@ -59,21 +71,37 @@ export const GitStatsSchema = z.object({
   repos: z.number().int().nonnegative().default(0),
 });
 
+export const DataQualitySchema = z.object({
+  exactSources: z.array(z.string().min(1).max(60)).max(30).default([]),
+  estimatedSources: z.array(z.string().min(1).max(60)).max(30).default([]),
+  unpricedModels: z.array(z.string().min(1).max(120)).max(30).default([]),
+  mergedMachines: z.number().int().min(1).max(20).optional(),
+});
+
+export const ProfileSchema = z.object({
+  handle: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/^@+/, ""))
+    .refine((v) => HANDLE_REGEX.test(v), {
+      message: "Handle must be 1-32 letters, numbers, '.', '_', or '-'.",
+    }),
+  displayName: z.string().trim().max(60).optional(),
+});
+
 export const RecapSchema = z.object({
   schemaVersion: z.literal("1.0"),
   year: z.number().int().min(2020).max(2100),
   locale: z.enum(["ko", "en"]).default("ko"),
   generatedAt: z.string().optional(),
-  profile: z.object({
-    handle: z.string().min(1).max(40),
-    displayName: z.string().max(60).optional(),
-  }),
+  profile: ProfileSchema,
   visibility: VisibilitySchema.default({
     showCost: true,
     showFocusAreas: true,
     showHours: true,
   }),
   sources: z.array(z.string().min(1).max(60)).max(30).default([]),
+  dataQuality: DataQualitySchema.optional(),
   tokens: z.object({
     input: z.number().nonnegative().default(0),
     output: z.number().nonnegative().default(0),
@@ -105,8 +133,17 @@ export const RecapSchema = z.object({
   narrative: NarrativeSchema.optional(),
 });
 
+export const RecapPatchSchema = z.object({
+  visibility: VisibilitySchema.optional(),
+  profile: ProfileSchema.optional(),
+  narrative: NarrativeSchema.nullable().optional(),
+  focusAreas: z.array(FocusAreaItemSchema).max(12).optional(),
+});
+
 export type RecapData = z.infer<typeof RecapSchema>;
 export type RecapVisibility = z.infer<typeof VisibilitySchema>;
+export type RecapPatch = z.infer<typeof RecapPatchSchema>;
+export type DataQuality = z.infer<typeof DataQualitySchema>;
 export type AgentBreakdownItem = z.infer<typeof AgentBreakdownItemSchema>;
 export type ModelBreakdownItem = z.infer<typeof ModelBreakdownItemSchema>;
 export type FocusAreaItem = z.infer<typeof FocusAreaItemSchema>;

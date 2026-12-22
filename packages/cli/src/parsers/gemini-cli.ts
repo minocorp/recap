@@ -78,7 +78,7 @@ function collectGeminiMessage(
   events.push({
     timestamp: ts,
     agent: "Gemini CLI",
-    model: typeof msg.model === "string" ? msg.model : "gemini-2.5-pro",
+    model: typeof msg.model === "string" ? msg.model : "gemini-3.8-flash",
     provider: "Google",
     sessionId,
     inputTokens: Math.max(0, input - cached),

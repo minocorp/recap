@@ -1,5 +1,11 @@
 import type { NextRequest } from "next/server";
 
+export function getSiteOrigin(): string {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "");
+  if (configured) return configured;
+  return "https://recap.minocorp.io";
+}
+
 export function resolveRequestOrigin(req: NextRequest): string {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "");
   if (configured) return configured;
