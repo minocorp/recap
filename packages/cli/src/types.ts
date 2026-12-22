@@ -11,6 +11,8 @@ export interface NormalizedEvent {
   cacheWriteTokens: number;
   isUserPrompt?: boolean;
   promptSnippet?: string;
+  /** True when token counts are approximated from text length instead of exact API usage logs */
+  isEstimated?: boolean;
 }
 
 export interface ParserOptions {

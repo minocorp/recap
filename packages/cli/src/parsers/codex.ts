@@ -73,6 +73,12 @@ export async function parseCodex(opts: ParserOptions): Promise<NormalizedEvent[]
           ? info.total_token_usage
           : null) as Record<string, unknown> | null;
 
+        // Deduplicate repeated token_count snapshots with identical total_token_usage
+        const cumTotal = totalUsage ? toNumber(totalUsage.total_tokens) : 0;
+        if (totalUsage && cumTotal > 0 && cumTotal <= lastCumulativeTotal) {
+          return;
+        }
+
         if (lastUsage) {
           const input = toNumber(lastUsage.input_tokens);
           const cached = toNumber(lastUsage.cached_input_tokens ?? lastUsage.cache_read_input_tokens);
@@ -92,11 +98,10 @@ export async function parseCodex(opts: ParserOptions): Promise<NormalizedEvent[]
               cacheWriteTokens: 0,
             });
           }
-          if (totalUsage) {
-            lastCumulativeTotal = toNumber(totalUsage.total_tokens);
+          if (cumTotal > lastCumulativeTotal) {
+            lastCumulativeTotal = cumTotal;
           }
         } else if (totalUsage) {
-          const cumTotal = toNumber(totalUsage.total_tokens);
           const delta = Math.max(0, cumTotal - lastCumulativeTotal);
           if (delta > 0) {
             lastCumulativeTotal = cumTotal;
