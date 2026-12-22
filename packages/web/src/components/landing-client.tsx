@@ -1,35 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import {
-  DEMO_PROFILES,
-  RecapSchema,
-  buildTimelineView,
-  formatCompactNumber,
-  formatUsd,
-  type Locale,
-} from "@minocorp/recap-schema";
-import { DARK_CHART_THEME, TimelineCanvas } from "./charts";
-import { UI_COPY } from "@/lib/i18n";
+import { useState } from "react";
+import { RecapSchema, type Locale, type RecapData } from "@minocorp/recap-schema";
+import { RecapExperience } from "./recap-experience";
 
 export function LandingClient({ origin }: { origin: string }) {
-  const router = useRouter();
   const [locale, setLocale] = useState<Locale>("ko");
   const [copied, setCopied] = useState(false);
-  const [dragActive, setDragActive] = useState(false);
+  const [localRecap, setLocalRecap] = useState<RecapData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const t = UI_COPY[locale];
-  const sample = DEMO_PROFILES.typical;
-  const timeline = useMemo(() => buildTimelineView(sample, locale), [sample, locale]);
-
+  const isKo = locale === "ko";
   const skillUrl = `${origin}/SKILL.md`;
-  const promptText =
-    locale === "ko"
-      ? `${skillUrl} 읽고 내 2026 Recap 만들어줘`
-      : `Read ${skillUrl} and build my 2026 Recap`;
+  const promptText = isKo
+    ? `${skillUrl} 읽고 내 2026 Recap 만들어줘`
+    : `Read ${skillUrl} and build my 2026 Recap`;
 
   const handleCopy = () => {
     navigator.clipboard?.writeText(promptText).catch(() => {});
@@ -41,174 +27,108 @@ export function LandingClient({ origin }: { origin: string }) {
     if (!file) return;
     setError(null);
     try {
-      const text = await file.text();
-      const parsed = RecapSchema.safeParse(JSON.parse(text));
+      const parsed = RecapSchema.safeParse(JSON.parse(await file.text()));
       if (!parsed.success) {
-        setError(t.landingInvalidJson);
+        setError(isKo ? "유효한 Recap 1.0 JSON이 아닙니다." : "Invalid Recap 1.0 JSON file.");
         return;
       }
-      sessionStorage.setItem("recap_local_preview", JSON.stringify(parsed.data));
-      router.push("/preview");
+      setLocalRecap(parsed.data);
     } catch {
-      setError(t.landingInvalidJson);
+      setError(isKo ? "JSON 파일을 읽을 수 없습니다." : "Failed to parse JSON file.");
     }
   };
 
+  if (localRecap) {
+    return <RecapExperience recap={localRecap} onResetLocal={() => setLocalRecap(null)} />;
+  }
+
   return (
     <div
-      className="min-h-screen bg-[#09090B] text-white"
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDragActive(true);
-      }}
-      onDragLeave={() => setDragActive(false)}
+      className="min-h-screen bg-[#09090B] text-white flex flex-col"
+      onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
-        setDragActive(false);
         void loadJsonFile(e.dataTransfer.files?.[0]);
       }}
     >
-      {/* Clean Header */}
-      <header className="border-b border-white/10">
-        <div className="max-w-6xl mx-auto px-5 h-14 flex items-center justify-between text-xs">
-          <span className="text-sm font-semibold tracking-tight">Recap</span>
-          <div className="flex items-center gap-5">
-            <Link href="/SKILL.md" className="font-mono-tabular text-white/60 hover:text-white">
-              SKILL.md
-            </Link>
-            <Link href="/demo/typical" className="text-white/60 hover:text-white">
-              Demo
-            </Link>
-            <button
-              type="button"
-              onClick={() => setLocale((l) => (l === "ko" ? "en" : "ko"))}
-              className="px-2 py-1 rounded border border-white/15 bg-transparent text-white/80 cursor-pointer font-mono-tabular"
-            >
-              {locale.toUpperCase()}
-            </button>
-          </div>
+      {/* Minimal Header */}
+      <header className="w-full max-w-2xl mx-auto px-5 h-14 flex items-center justify-between text-xs shrink-0">
+        <span className="text-sm font-semibold tracking-tight">Recap</span>
+        <div className="flex items-center gap-4">
+          <Link href="/demo/typical" className="text-white/50 hover:text-white">
+            {isKo ? "예시 보기" : "Demo"}
+          </Link>
+          <button
+            type="button"
+            onClick={() => setLocale((l) => (l === "ko" ? "en" : "ko"))}
+            className="text-white/55 hover:text-white bg-transparent border-0 cursor-pointer p-0 font-mono-tabular"
+          >
+            {locale.toUpperCase()}
+          </button>
         </div>
       </header>
 
-      {/* Main Split Hero */}
-      <main className="max-w-6xl mx-auto px-5 py-14 lg:py-24">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
-          <div className="lg:col-span-7 space-y-8">
-            <div className="space-y-4">
-              <div className="font-mono-tabular text-xs text-white/45">2026</div>
-              <h1 className="text-4xl sm:text-6xl font-semibold tracking-tight leading-[1.08]">
-                {t.landingHeadline1}
-                <br />
-                {t.landingHeadline2}
-              </h1>
-              <p className="text-sm sm:text-base text-white/55 leading-relaxed max-w-lg">{t.landingSub}</p>
-            </div>
-
-            {/* One-Line Agent Prompt */}
-            <div className="space-y-2.5">
-              <div className="text-xs text-white/45">{t.landingPromptLabel}</div>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-lg border border-white/15 bg-white/[0.03]">
-                <code className="font-mono-tabular text-xs text-white/90 break-all">{promptText}</code>
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="px-4 py-2 rounded bg-white text-black font-medium text-xs shrink-0 border-0 cursor-pointer hover:bg-white/90"
-                >
-                  {copied ? t.landingCopied : t.landingCopy}
-                </button>
-              </div>
-            </div>
-
-            {/* Primary Links & Local JSON Preview */}
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <Link
-                  href="/demo/typical"
-                  className="px-4 py-2.5 rounded border border-white/25 text-white hover:bg-white hover:text-black transition-colors font-medium"
-                >
-                  {t.landingDemo} →
-                </Link>
-                <label className="px-4 py-2.5 rounded border border-white/15 text-white/75 hover:text-white hover:border-white/35 cursor-pointer transition-colors">
-                  {t.landingLocalJson}
-                  <input
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={(e) => void loadJsonFile(e.target.files?.[0])}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-              <p className="text-xs text-white/40">{t.landingDropHint}</p>
-              {error && <p className="text-xs text-[#E07A5F]">{error}</p>}
-            </div>
-
-            {/* Supported Sources + Privacy Line */}
-            <div className="pt-6 border-t border-white/10 space-y-2.5 text-xs text-white/45">
-              <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono-tabular text-white/55">
-                <span>Claude Code</span>
-                <span>Codex CLI</span>
-                <span>Antigravity</span>
-                <span>Gemini CLI</span>
-                <span>OpenCode</span>
-                <span>ChatGPT Export</span>
-              </div>
-              <div>{t.landingPrivacy}</div>
-            </div>
+      {/* Single Focused Center Entry */}
+      <main className="flex-1 flex items-center justify-center px-5 py-12">
+        <div className="w-full max-w-lg space-y-8">
+          <div className="space-y-3">
+            <div className="font-mono-tabular text-xs text-white/40">2026</div>
+            <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.1]">
+              {isKo ? (
+                <>
+                  AI와 보낸 한 해를
+                  <br />한 번에 정리하세요.
+                </>
+              ) : (
+                <>
+                  Your year with AI,
+                  <br />
+                  in five cards.
+                </>
+              )}
+            </h1>
+            <p className="text-sm text-white/55 leading-relaxed">
+              {isKo
+                ? "사용 중인 AI 에이전트에 아래 한 줄을 붙여넣으면 로컬 토큰 로그를 집계해 연말결산 링크를 만들어줍니다."
+                : "Paste this line into your AI agent to summarize local token logs into a shareable year-in-review."}
+            </p>
           </div>
 
-          {/* Right: Live 9:16 Sample Card Preview */}
-          <div className="lg:col-span-5 flex justify-center lg:justify-end">
-            <Link
-              href="/demo/typical"
-              className={`block w-full max-w-[350px] aspect-[9/16] rounded-2xl border p-6 flex flex-col justify-between transition-colors ${
-                dragActive ? "border-white bg-white/[0.04]" : "border-white/15 bg-[#0D0D10] hover:border-white/30"
-              }`}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-lg border border-white/15 bg-white/[0.03]">
+            <code className="font-mono-tabular text-xs text-white/90 break-all">{promptText}</code>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="px-4 py-2 rounded bg-white text-black font-medium text-xs shrink-0 border-0 cursor-pointer hover:bg-white/90"
             >
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-white/80">@{sample.profile.handle}</span>
-                <span className="font-mono-tabular text-white/45">{sample.year}</span>
-              </div>
-
-              <div className="space-y-1.5 pt-2">
-                <div className="flex items-end justify-between">
-                  <div className="text-5xl font-semibold tracking-tight tabular-nums leading-none">
-                    {formatCompactNumber(sample.tokens.total)}
-                  </div>
-                  <div className="font-mono-tabular text-base text-white/80">
-                    {formatUsd(sample.tokens.estimatedApiCostUsd)}
-                  </div>
-                </div>
-                <div className="text-xs text-white/45">{t.tokensWithAi}</div>
-              </div>
-
-              <div className="my-auto py-3">
-                <TimelineCanvas
-                  timeline={timeline}
-                  locale={locale}
-                  theme={DARK_CHART_THEME}
-                  compactLabels
-                  width={520}
-                  height={230}
-                  className="w-full h-44"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 text-xs pt-4 border-t border-white/10">
-                <div>
-                  <div className="text-white/45">{t.activeDays}</div>
-                  <div className="font-mono-tabular font-medium mt-0.5">{sample.activity.activeDays}d</div>
-                </div>
-                <div>
-                  <div className="text-white/45">{t.topModel}</div>
-                  <div className="font-medium mt-0.5 truncate">Opus 4.6</div>
-                </div>
-                <div className="text-right">
-                  <div className="text-white/45">{t.peakHour}</div>
-                  <div className="font-mono-tabular font-medium mt-0.5">02:00</div>
-                </div>
-              </div>
-            </Link>
+              {copied ? (isKo ? "복사됨" : "Copied") : isKo ? "복사" : "Copy"}
+            </button>
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-1 text-xs">
+            <div className="flex items-center gap-3">
+              <Link
+                href="/demo/typical"
+                className="px-4 py-2.5 rounded bg-white/10 hover:bg-white/15 text-white font-medium"
+              >
+                {isKo ? "결과물 예시 보기 →" : "View sample →"}
+              </Link>
+              <label className="text-white/50 hover:text-white cursor-pointer underline underline-offset-4">
+                {isKo ? "JSON 열기" : "Open JSON"}
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={(e) => void loadJsonFile(e.target.files?.[0])}
+                  className="hidden"
+                />
+              </label>
+            </div>
+            <span className="text-white/40">
+              {isKo ? "원문 코드는 업로드되지 않습니다" : "Raw code stays local"}
+            </span>
+          </div>
+
+          {error && <p className="text-xs text-[#E07A5F]">{error}</p>}
         </div>
       </main>
     </div>

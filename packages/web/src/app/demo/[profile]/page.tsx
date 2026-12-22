@@ -38,5 +38,5 @@ export default async function DemoRecapPage({
   const { profile } = await params;
   if (!isDemoKey(profile)) notFound();
 
-  return <RecapExperience recap={DEMO_PROFILES[profile]} demoMode={profile} />;
+  return <RecapExperience recap={DEMO_PROFILES[profile]} />;
 }
