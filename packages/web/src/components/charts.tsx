@@ -24,6 +24,9 @@ export const LIGHT_CHART_THEME: ChartTheme = {
   barEmpty: "rgba(9,9,11,0.07)",
 };
 
+export const MONO_FONT_STACK = '"JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace';
+export const SANS_FONT_STACK = '"Noto Sans KR", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Apple SD Gothic Neo", sans-serif';
+
 export function drawTimelineOnContext(
   ctx: CanvasRenderingContext2D,
   x0: number,
@@ -66,7 +69,7 @@ export function drawTimelineOnContext(
       bucket.stacks.forEach((seg, sIdx) => {
         const segH = Math.max(3 * scale, (seg.value / maxT) * plotH);
         ctx.fillStyle = seg.color;
-        ctx.globalAlpha = hoverIndex === -1 || hoverIndex === i ? 1 : 0.3;
+        ctx.globalAlpha = hoverIndex === -1 || hoverIndex === i ? 1 : 0.28;
         const gap = sIdx > 0 ? 2 * scale : 0;
         const drawH = Math.max(2 * scale, segH - gap);
         ctx.beginPath();
@@ -89,7 +92,7 @@ export function drawTimelineOnContext(
     if (showLabel) {
       const label = locale === "ko" ? bucket.labelKo : bucket.labelEn;
       ctx.fillStyle = hoverIndex === i ? theme.fg : theme.muted;
-      ctx.font = `500 ${Math.round(12 * scale)}px "SF Mono", ui-monospace, Menlo, monospace`;
+      ctx.font = `500 ${Math.round(12 * scale)}px ${MONO_FONT_STACK}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.fillText(label, cx, y0 + plotH + Math.round(10 * scale));
@@ -106,6 +109,7 @@ export function drawHoursOnContext(
   byHour: number[],
   theme: ChartTheme,
   scale = 1,
+  hoverIndex = -1,
 ) {
   const max = Math.max(1, ...byHour);
   let peakH = 0;
@@ -131,8 +135,18 @@ export function drawHoursOnContext(
     const x = x0 + i * step + (step - barW) / 2;
     const bh = v <= 0 ? 2 * scale : Math.max(4 * scale, (v / max) * plotH);
     const isPeak = i === peakH && v > 0;
-    ctx.fillStyle = isPeak ? "#E07A5F" : theme.fg;
-    ctx.globalAlpha = isPeak ? 1 : v <= 0 ? 0.1 : 0.22 + (v / max) * 0.48;
+    const isActive = hoverIndex === i;
+    ctx.fillStyle = isPeak || isActive ? "#E07A5F" : theme.fg;
+    ctx.globalAlpha =
+      hoverIndex >= 0
+        ? isActive
+          ? 1
+          : 0.16
+        : isPeak
+          ? 1
+          : v <= 0
+            ? 0.1
+            : 0.22 + (v / max) * 0.48;
     ctx.beginPath();
     if (typeof ctx.roundRect === "function") {
       ctx.roundRect(x, y0 + plotH - bh, barW, bh, radius);
@@ -145,7 +159,7 @@ export function drawHoursOnContext(
 
   const marks = [0, 6, 12, 18, 23];
   ctx.fillStyle = theme.muted;
-  ctx.font = `500 ${Math.round(12 * scale)}px "SF Mono", ui-monospace, Menlo, monospace`;
+  ctx.font = `500 ${Math.round(12 * scale)}px ${MONO_FONT_STACK}`;
   ctx.textBaseline = "top";
   for (const m of marks) {
     ctx.textAlign = m === 0 ? "left" : m === 23 ? "right" : "center";
@@ -195,6 +209,11 @@ export function TimelineCanvas({
     ctx.restore();
   }, [timeline, locale, theme, compactLabels, hoverIndex, width, height]);
 
+  const computeIdx = (clientX: number, rect: DOMRect) => {
+    const ratio = (clientX - rect.left) / Math.max(1, rect.width);
+    return Math.max(0, Math.min(timeline.buckets.length - 1, Math.floor(ratio * timeline.buckets.length)));
+  };
+
   return (
     <canvas
       ref={ref}
@@ -202,14 +221,20 @@ export function TimelineCanvas({
       onMouseMove={
         onHoverChange
           ? (e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const ratio = (e.clientX - rect.left) / Math.max(1, rect.width);
-              const idx = Math.max(0, Math.min(timeline.buckets.length - 1, Math.floor(ratio * timeline.buckets.length)));
-              onHoverChange(idx);
+              onHoverChange(computeIdx(e.clientX, e.currentTarget.getBoundingClientRect()));
             }
           : undefined
       }
       onMouseLeave={onHoverChange ? () => onHoverChange(-1) : undefined}
+      onClick={
+        onHoverChange
+          ? (e) => {
+              e.stopPropagation();
+              const idx = computeIdx(e.clientX, e.currentTarget.getBoundingClientRect());
+              onHoverChange(hoverIndex === idx ? -1 : idx);
+            }
+          : undefined
+      }
     />
   );
 }
@@ -217,12 +242,16 @@ export function TimelineCanvas({
 export function HoursCanvas({
   byHour,
   theme = DARK_CHART_THEME,
+  hoverIndex = -1,
+  onHoverChange,
   width = 560,
   height = 200,
   className = "w-full h-40",
 }: {
   byHour: number[];
   theme?: ChartTheme;
+  hoverIndex?: number;
+  onHoverChange?: (idx: number) => void;
   width?: number;
   height?: number;
   className?: string;
@@ -240,9 +269,36 @@ export function HoursCanvas({
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
-    drawHoursOnContext(ctx, 6, 8, width - 12, height - 10, byHour, theme, 1);
+    drawHoursOnContext(ctx, 6, 8, width - 12, height - 10, byHour, theme, 1, hoverIndex);
     ctx.restore();
-  }, [byHour, theme, width, height]);
+  }, [byHour, theme, width, height, hoverIndex]);
 
-  return <canvas ref={ref} className={className} />;
+  const computeIdx = (clientX: number, rect: DOMRect) => {
+    const ratio = (clientX - rect.left) / Math.max(1, rect.width);
+    return Math.max(0, Math.min(23, Math.floor(ratio * 24)));
+  };
+
+  return (
+    <canvas
+      ref={ref}
+      className={className}
+      onMouseMove={
+        onHoverChange
+          ? (e) => {
+              onHoverChange(computeIdx(e.clientX, e.currentTarget.getBoundingClientRect()));
+            }
+          : undefined
+      }
+      onMouseLeave={onHoverChange ? () => onHoverChange(-1) : undefined}
+      onClick={
+        onHoverChange
+          ? (e) => {
+              e.stopPropagation();
+              const idx = computeIdx(e.clientX, e.currentTarget.getBoundingClientRect());
+              onHoverChange(hoverIndex === idx ? -1 : idx);
+            }
+          : undefined
+      }
+    />
+  );
 }
