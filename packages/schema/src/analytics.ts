@@ -1,4 +1,4 @@
-import type { AgentBreakdownItem, ModelBreakdownItem, RecapData } from "./schema.js";
+import type { AgentBreakdownItem, ModelBreakdownItem, RecapData, RecapVisibility } from "./schema.js";
 
 export type Locale = "ko" | "en";
 
@@ -37,7 +37,7 @@ export function formatCompactNumber(value: number): string {
     return `${(value / 1_000_000_000).toFixed(value >= 10_000_000_000 ? 1 : 2)}B`;
   }
   if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(value >= 100_000_000 ? 1 : 1)}M`;
+    return `${(value / 1_000_000).toFixed(1)}M`;
   }
   if (value >= 1_000) {
     return `${Math.round(value / 1_000)}K`;
@@ -83,14 +83,22 @@ export function computeCacheHitPct(tokens: RecapData["tokens"]): number | null {
 }
 
 export function computeScaleMetaphor(totalTokens: number, locale: Locale): string {
-  // Average novel ~100,000 words ≈ ~135,000 tokens
-  const novels = Math.max(1, Math.round(totalTokens / 1_350_000 * 10) / 10);
-  const rounded = novels >= 10 ? Math.round(novels).toLocaleString("en-US") : novels.toFixed(1).replace(/\.0$/, "");
-  if (totalTokens < 200_000) {
+  if (totalTokens <= 0) {
     return locale === "ko"
-      ? "짧은 단편집 한 권 분량의 대화를 나눴습니다"
-      : "Roughly a short story collection worth of text";
+      ? "아직 집계된 토큰 기록이 없습니다"
+      : "No token activity recorded yet";
   }
+  if (totalTokens < 135_000) {
+    return locale === "ko"
+      ? "짧은 단편소설 한 편 분량의 텍스트를 주고받았습니다"
+      : "Roughly a short story worth of text exchanged";
+  }
+  // Average 100,000-word novel ≈ 135,000 tokens
+  const novels = totalTokens / 135_000;
+  const rounded =
+    novels >= 10
+      ? Math.round(novels).toLocaleString("en-US")
+      : (Math.round(novels * 10) / 10).toFixed(1).replace(/\.0$/, "");
   return locale === "ko"
     ? `장편소설 약 ${rounded}권 분량의 텍스트를 주고받았습니다`
     : `Roughly ${rounded} novels worth of text exchanged`;
@@ -260,6 +268,46 @@ export function buildTimelineView(recap: RecapData, locale: Locale = "ko"): Time
   return { mode: "monthly", spanDays: 365, buckets, legend };
 }
 
+/**
+ * Downsamples dense timelines (e.g. 35 daily buckets) into at most `maxBars`
+ * proportional buckets without cutting off recent days.
+ */
+export function resampleTimelineBuckets(buckets: TimelineBucket[], maxBars: number): TimelineBucket[] {
+  if (buckets.length <= maxBars || maxBars <= 0) return buckets;
+  const out: TimelineBucket[] = [];
+  const step = buckets.length / maxBars;
+
+  for (let i = 0; i < maxBars; i++) {
+    const start = Math.floor(i * step);
+    const end = Math.max(start + 1, Math.floor((i + 1) * step));
+    const slice = buckets.slice(start, end);
+    const first = slice[0]!;
+    const stackMap = new Map<string, { value: number; color: string }>();
+    let total = 0;
+
+    for (const b of slice) {
+      total += b.total;
+      for (const s of b.stacks) {
+        const prev = stackMap.get(s.name);
+        if (prev) {
+          prev.value += s.value;
+        } else {
+          stackMap.set(s.name, { value: s.value, color: s.color });
+        }
+      }
+    }
+
+    out.push({
+      key: first.key,
+      labelKo: first.labelKo,
+      labelEn: first.labelEn,
+      total,
+      stacks: [...stackMap.entries()].map(([name, info]) => ({ name, value: info.value, color: info.color })),
+    });
+  }
+  return out;
+}
+
 export interface HourSummary {
   peakHour: number;
   peakLabel: string;
@@ -308,5 +356,110 @@ export function computeHourSummary(byHour: number[] | undefined): HourSummary | 
     peakPeriodKo: period.ko,
     peakPeriodEn: period.en,
     quadrants,
+  };
+}
+
+export interface RecapViewModel {
+  year: number;
+  locale: Locale;
+  handle: string;
+  displayName?: string;
+  dateSpan: string;
+  totalTokensCompact: string;
+  totalTokensExact: string;
+  metaphor: string;
+  cacheHitPct: number | null;
+  showCost: boolean;
+  showHours: boolean;
+  showFocusAreas: boolean;
+  apiValueFormatted: string;
+  cacheSavedFormatted: string | null;
+  timeline: TimelineView;
+  hourSummary: HourSummary | null;
+  topModelName: string;
+  topModelShortName: string;
+  topModelShare: number | null;
+  observation: string;
+  focusAreas: Array<{ label: string; share: number }>;
+  methodologyNote: string;
+  hasEstimatedSources: boolean;
+  sources: string[];
+}
+
+export function buildRecapViewModel(
+  recap: RecapData,
+  locale: Locale,
+  visibilityOverride?: Partial<RecapVisibility>,
+): RecapViewModel {
+  const isKo = locale === "ko";
+  const visibility: RecapVisibility = {
+    showCost: visibilityOverride?.showCost ?? recap.visibility.showCost,
+    showFocusAreas: visibilityOverride?.showFocusAreas ?? recap.visibility.showFocusAreas,
+    showHours: visibilityOverride?.showHours ?? recap.visibility.showHours,
+  };
+
+  const timeline = buildTimelineView(recap, locale);
+  const hourSummary = computeHourSummary(recap.activity.byHour);
+  const topModel = recap.breakdown.models[0];
+  const topModelName = topModel?.name ?? "AI";
+  const topModelShortName = topModelName.replace(/^Claude\s+/i, "").slice(0, 18);
+  const cacheHitPct = computeCacheHitPct(recap.tokens);
+
+  const showCost = visibility.showCost && recap.tokens.estimatedApiCostUsd !== undefined;
+  const showHours = visibility.showHours && hourSummary !== null && Boolean(recap.activity.byHour);
+  const focusAreas = (recap.breakdown.focusAreas ?? []).map((item) => ({
+    label: locale === "en" && item.labelEn ? item.labelEn : item.label,
+    share: Math.round(item.share),
+  }));
+  const showFocusAreas = visibility.showFocusAreas && focusAreas.length > 0;
+
+  const observation =
+    locale === "en" && recap.narrative?.observationEn
+      ? recap.narrative.observationEn
+      : recap.narrative?.observation ??
+        (isKo
+          ? `${recap.activity.activeDays}일 동안 ${formatCompactNumber(recap.tokens.total)} 토큰을 주고받았습니다.`
+          : `Exchanged ${formatCompactNumber(recap.tokens.total)} tokens across ${recap.activity.activeDays} active days.`);
+
+  const hasEstimatedSources = Boolean(recap.dataQuality?.estimatedSources?.length);
+  const methodologyParts: string[] = [];
+  if (recap.tokens.cacheRead > 0) {
+    methodologyParts.push(isKo ? "캐시 토큰 포함" : "Incl. prompt cache");
+  }
+  if (showCost) {
+    methodologyParts.push(isKo ? "API 정가 기준 환산" : "List API equivalent");
+  }
+  if (hasEstimatedSources) {
+    methodologyParts.push(isKo ? "일부 웹 내보내기 추산 포함" : "Includes web export estimates");
+  }
+
+  return {
+    year: recap.year,
+    locale,
+    handle: recap.profile.handle,
+    displayName: recap.profile.displayName,
+    dateSpan: formatDateSpan(recap, locale),
+    totalTokensCompact: formatCompactNumber(recap.tokens.total),
+    totalTokensExact: Math.round(recap.tokens.total).toLocaleString("en-US"),
+    metaphor: computeScaleMetaphor(recap.tokens.total, locale),
+    cacheHitPct,
+    showCost,
+    showHours,
+    showFocusAreas,
+    apiValueFormatted: formatUsd(recap.tokens.estimatedApiCostUsd),
+    cacheSavedFormatted:
+      recap.tokens.cacheSavingsUsd && recap.tokens.cacheSavingsUsd > 0
+        ? formatUsd(recap.tokens.cacheSavingsUsd)
+        : null,
+    timeline,
+    hourSummary,
+    topModelName,
+    topModelShortName,
+    topModelShare: topModel ? Math.round(topModel.share) : null,
+    observation,
+    focusAreas,
+    methodologyNote: methodologyParts.join(" · "),
+    hasEstimatedSources,
+    sources: recap.sources,
   };
 }

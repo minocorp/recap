@@ -72,7 +72,7 @@ export const DEMO_PROFILES: Record<"sparse" | "typical" | "heavy", RecapData> = 
     },
     breakdown: {
       agents: [{ name: "Claude Code", tokens: 4_800_000, sessions: 38, share: 100 }],
-      models: [{ name: "Claude Sonnet 4.6", provider: "Anthropic", tokens: 4_800_000, costUsd: 24, share: 100 }],
+      models: [{ name: "Claude Sonnet 5.6", provider: "Anthropic", tokens: 4_800_000, costUsd: 24, share: 100 }],
       focusAreas: [{ label: "개인 포트폴리오 웹", labelEn: "Personal portfolio site", share: 100, sessions: 38 }],
     },
     narrative: {
@@ -150,10 +150,10 @@ export const DEMO_PROFILES: Record<"sparse" | "typical" | "heavy", RecapData> = 
         { name: "Antigravity", tokens: 68_520_000, sessions: 250, share: 18 },
       ],
       models: [
-        { name: "Claude Opus 4.6", provider: "Anthropic", tokens: 182_600_000, costUsd: 980, share: 48 },
-        { name: "GPT-5.3 Codex", provider: "OpenAI", tokens: 98_900_000, costUsd: 420, share: 26 },
-        { name: "Gemini 3 Pro", provider: "Google", tokens: 68_520_000, costUsd: 290, share: 18 },
-        { name: "Claude Sonnet 4.6", provider: "Anthropic", tokens: 30_400_000, costUsd: 152.5, share: 8 },
+        { name: "Claude Opus 5.6", provider: "Anthropic", tokens: 182_600_000, costUsd: 980, share: 48 },
+        { name: "GPT-6.2 Sol", provider: "OpenAI", tokens: 98_900_000, costUsd: 420, share: 26 },
+        { name: "Gemini 4 Neon", provider: "Google", tokens: 68_520_000, costUsd: 290, share: 18 },
+        { name: "Claude Sonnet 5.6", provider: "Anthropic", tokens: 30_400_000, costUsd: 152.5, share: 8 },
       ],
       focusAreas: [
         { label: "클라우드 인프라 & 쿠버네티스", labelEn: "Cloud infrastructure & Kubernetes", share: 42 },
@@ -246,13 +246,13 @@ export const DEMO_PROFILES: Record<"sparse" | "typical" | "heavy", RecapData> = 
         { name: "Copilot CLI", tokens: 20_000_000, sessions: 80, share: 0.8 },
       ],
       models: [
-        { name: "Claude Opus 4.6", provider: "Anthropic", tokens: 988_000_000, costUsd: 5400, share: 41 },
-        { name: "GPT-5.3 Codex", provider: "OpenAI", tokens: 578_000_000, costUsd: 2600, share: 24 },
-        { name: "Gemini 3 Pro", provider: "Google", tokens: 458_000_000, costUsd: 1900, share: 19 },
-        { name: "Claude Sonnet 4.6", provider: "Anthropic", tokens: 192_000_000, costUsd: 820, share: 8 },
-        { name: "Gemini 3 Flash", provider: "Google", tokens: 96_000_000, costUsd: 420, share: 4 },
-        { name: "GPT-5.2 Mini", provider: "OpenAI", tokens: 52_000_000, costUsd: 260, share: 2.2 },
-        { name: "DeepSeek V3.2", provider: "DeepSeek", tokens: 46_000_000, costUsd: 240, share: 1.8 },
+        { name: "Claude Opus 5.6", provider: "Anthropic", tokens: 988_000_000, costUsd: 5400, share: 41 },
+        { name: "GPT-6.3 Astra", provider: "OpenAI", tokens: 578_000_000, costUsd: 2600, share: 24 },
+        { name: "Gemini 4 Carbon", provider: "Google", tokens: 458_000_000, costUsd: 1900, share: 19 },
+        { name: "Claude Sonnet 5.6", provider: "Anthropic", tokens: 192_000_000, costUsd: 820, share: 8 },
+        { name: "Gemini 3.8 Flash", provider: "Google", tokens: 96_000_000, costUsd: 420, share: 4 },
+        { name: "GPT-6 Luna", provider: "OpenAI", tokens: 52_000_000, costUsd: 260, share: 2.2 },
+        { name: "DeepSeek V4-Pro", provider: "DeepSeek", tokens: 46_000_000, costUsd: 240, share: 1.8 },
       ],
       focusAreas: [
         { label: "분산 백엔드 & 파이프라인", labelEn: "Distributed backend & pipelines", share: 39 },
