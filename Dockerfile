@@ -26,6 +26,7 @@ RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
 COPY --from=builder --chown=nextjs:nodejs /app/packages/web/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/packages/web/.next/static ./packages/web/.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/skill ./skill
+COPY --from=builder --chown=nextjs:nodejs /app/packages/cli/dist-standalone/cli.js ./cli/cli.mjs
 
 RUN mkdir -p /app/packages/web/.next/cache /data/recaps && chown -R nextjs:nodejs /app/packages/web/.next/cache /data
 
