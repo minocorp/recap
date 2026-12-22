@@ -193,28 +193,18 @@ export function LandingClient({ origin }: { origin: string }) {
                 />
               </div>
 
-              <div className="space-y-3 pt-4 border-t border-white/10">
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-white/65">
-                  {timeline.legend.map((item) => (
-                    <span key={item.name} className="inline-flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-xs inline-block" style={{ backgroundColor: item.color }} />
-                      <span>{item.name}</span>
-                    </span>
-                  ))}
+              <div className="grid grid-cols-3 gap-2 text-xs pt-4 border-t border-white/10">
+                <div>
+                  <div className="text-white/45">{t.activeDays}</div>
+                  <div className="font-mono-tabular font-medium mt-0.5">{sample.activity.activeDays}d</div>
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-xs pt-2 border-t border-white/10">
-                  <div>
-                    <div className="text-white/45">{t.activeDays}</div>
-                    <div className="font-mono-tabular font-medium mt-0.5">{sample.activity.activeDays}d</div>
-                  </div>
-                  <div>
-                    <div className="text-white/45">{t.topModel}</div>
-                    <div className="font-medium mt-0.5 truncate">Opus 4.6</div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-white/45">{t.peakHour}</div>
-                    <div className="font-mono-tabular font-medium mt-0.5">02:00</div>
-                  </div>
+                <div>
+                  <div className="text-white/45">{t.topModel}</div>
+                  <div className="font-medium mt-0.5 truncate">Opus 4.6</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-white/45">{t.peakHour}</div>
+                  <div className="font-mono-tabular font-medium mt-0.5">02:00</div>
                 </div>
               </div>
             </Link>
