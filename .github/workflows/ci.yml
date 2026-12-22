@@ -23,3 +23,33 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          load: true
+          tags: recap:ci-smoke
+      - name: Smoke test container endpoints
+        run: |
+          docker run -d --name recap-smoke -p 3000:3000 -e NEXT_PUBLIC_SITE_URL=http://localhost:3000 recap:ci-smoke
+          trap 'docker logs recap-smoke || true; docker rm -f recap-smoke || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3000/api/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://localhost:3000/api/health | grep -q '"ok":true'
+          curl -fsS http://localhost:3000/SKILL.md | grep -q 'cli.mjs'
+          curl -fsS http://localhost:3000/cli.mjs -o /tmp/smoke-cli.mjs
+          node /tmp/smoke-cli.mjs --version
+          curl -fsS http://localhost:3000/api/recaps/demo-typical/og.png -o /tmp/smoke-og.png
+          test -s /tmp/smoke-og.png

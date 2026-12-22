@@ -1,14 +1,14 @@
 [tools]
-node = "lts"
-pnpm = "latest"
+node = "22"
+pnpm = "12.29.0"
 
 [tasks.dev]
 description = "Run Recap web app in development mode"
 run = "pnpm --filter @minocorp/recap-web dev"
 
 [tasks.build]
-description = "Build all workspace packages"
-run = "pnpm -r build"
+description = "Build all workspace packages in dependency order"
+run = "pnpm build"
 
 [tasks.test]
 description = "Run unit tests across workspace"
