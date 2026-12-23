@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { RecapPatchSchema, RecapSchema, VisibilitySchema } from "@minocorp/recap-schema";
+import { RecapPatchSchema, RecapSchema, VisibilitySchema, redactHiddenFields } from "@minocorp/recap-schema";
 import { logError, logInfo } from "@/lib/logger";
 import { resolveRequestOrigin } from "@/lib/origin";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -40,7 +40,7 @@ export async function GET(
       return new NextResponse(null, { status: 304, headers: { ETag: etag } });
     }
 
-    return NextResponse.json(record.data, {
+    return NextResponse.json(redactHiddenFields(record.data), {
       headers: {
         ETag: etag,
         "Cache-Control": "public, max-age=60, stale-while-revalidate=300",

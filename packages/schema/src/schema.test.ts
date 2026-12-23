@@ -12,6 +12,7 @@ import {
   computeCacheHitPct,
   computeScaleMetaphor,
   sanitizeHandle,
+  redactHiddenFields,
 } from "./index.js";
 
 describe("@minocorp/recap-schema", () => {
@@ -101,5 +102,16 @@ describe("@minocorp/recap-schema", () => {
 
     const cachePct = computeCacheHitPct(DEMO_PROFILES.typical.tokens);
     expect(cachePct).toBeGreaterThan(80);
+  });
+});
+
+describe("redactHiddenFields", () => {
+  it("removes what the owner hid and leaves the original alone", () => {
+    const recap = structuredClone(DEMO_PROFILES.typical);
+    recap.visibility = { showCost: false, showFocusAreas: false, showHours: false };
+    const seen = redactHiddenFields(recap);
+    expect(JSON.stringify(seen)).not.toMatch(/"(costUsd|estimatedApiCostUsd|cacheSavingsUsd|focusAreas|byHour)"/);
+    expect(recap.tokens.estimatedApiCostUsd).toBeDefined();
+    expect(redactHiddenFields(DEMO_PROFILES.typical)).toEqual(DEMO_PROFILES.typical);
   });
 });

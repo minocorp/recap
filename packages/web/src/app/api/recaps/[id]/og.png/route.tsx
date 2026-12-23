@@ -2,6 +2,7 @@ import { ImageResponse } from "next/og";
 import {
   DEMO_PROFILES,
   buildRecapViewModel,
+  redactHiddenFields,
   resampleTimelineBuckets,
   type RecapData,
 } from "@minocorp/recap-schema";
@@ -58,7 +59,7 @@ async function resolveRecapRecord(
   if (id === "demo-heavy") return { data: DEMO_PROFILES.heavy, version: "demo-1", isDemo: true };
   const record = await getRecapStore().getRecord(id);
   if (!record) return null;
-  return { data: record.data, version: record.contentVersion, isDemo: false };
+  return { data: redactHiddenFields(record.data), version: record.contentVersion, isDemo: false };
 }
 
 export async function GET(
