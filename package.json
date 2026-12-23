@@ -4,7 +4,7 @@
   "packageManager": "pnpm@12.29.0",
   "scripts": {
     "dev": "pnpm --filter @minocorp/recap-web dev",
-    "build": "pnpm --filter @minocorp/recap-schema build && pnpm --filter @minocorp/recap build && pnpm --filter @minocorp/recap-web build",
+    "build": "pnpm --filter @minocorp/recap-schema build && pnpm --filter @minocorp/recap-show build && pnpm --filter @minocorp/recap build && pnpm --filter @minocorp/recap-web build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "clean": "rm -rf packages/*/dist packages/*/.next"

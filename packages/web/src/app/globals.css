@@ -3,8 +3,8 @@
 @layer base {
   html,
   body {
-    background-color: #09090b;
-    color: #ffffff;
+    background-color: #ffffff;
+    color: #111111;
     font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, "SF Pro Display", "Apple SD Gothic Neo", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;

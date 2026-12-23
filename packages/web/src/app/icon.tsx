@@ -3,25 +3,15 @@ import { ImageResponse } from "next/og";
 export const size = { width: 32, height: 32 };
 export const contentType = "image/png";
 
+/** Three pieces, one of each colour. */
 export default function Icon() {
+  const box = { position: "absolute" as const };
   return new ImageResponse(
     (
-      <div
-        style={{
-          width: "100%",
-          height: "100%",
-          backgroundColor: "#09090B",
-          borderRadius: 7,
-          display: "flex",
-          alignItems: "flex-end",
-          justifyContent: "center",
-          gap: 3,
-          padding: "6px 6px",
-        }}
-      >
-        <div style={{ width: 5, height: 10, backgroundColor: "#E07A5F", borderRadius: 2 }} />
-        <div style={{ width: 5, height: 16, backgroundColor: "#2EC4B6", borderRadius: 2 }} />
-        <div style={{ width: 5, height: 20, backgroundColor: "#4D8BFF", borderRadius: 2 }} />
+      <div style={{ width: "100%", height: "100%", display: "flex", position: "relative", backgroundColor: "#ffffff" }}>
+        <div style={{ ...box, left: "0%", top: "0%", width: "58%", height: "62%", backgroundColor: "#f23d2c" }} />
+        <div style={{ ...box, left: "58%", top: "0%", width: "42%", height: "100%", backgroundColor: "#111111" }} />
+        <div style={{ ...box, left: "0%", top: "62%", width: "58%", height: "38%", backgroundColor: "#a9d6ff" }} />
       </div>
     ),
     size,

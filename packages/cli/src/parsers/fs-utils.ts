@@ -49,13 +49,14 @@ export async function walkFiles(
 export async function streamJsonLines(
   filePath: string,
   onRecord: (record: Record<string, unknown>) => void,
+  wanted: (line: string) => boolean = () => true,
 ): Promise<void> {
   const stream = createReadStream(filePath, { encoding: "utf8" });
   const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
   try {
     for await (const line of rl) {
       const trimmed = line.trim();
-      if (!trimmed || trimmed[0] !== "{") continue;
+      if (!trimmed || trimmed[0] !== "{" || !wanted(trimmed)) continue;
       try {
         const parsed = JSON.parse(trimmed) as unknown;
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {

@@ -19,5 +19,5 @@ description = "Run TypeScript typecheck across workspace"
 run = "pnpm -r typecheck"
 
 [tasks.collect]
-description = "Run local Recap collector CLI"
-run = "pnpm --filter @minocorp/recap exec tsx src/cli.ts collect"
+description = "Open your own year on this computer"
+run = "node packages/cli/dist/cli.js"

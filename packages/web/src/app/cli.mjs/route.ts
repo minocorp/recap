@@ -4,8 +4,8 @@ import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 
 const CANDIDATE_PATHS = [
-  path.resolve(process.cwd(), "../../packages/cli/dist-standalone/cli.js"),
-  path.resolve(process.cwd(), "../cli/dist-standalone/cli.js"),
+  path.resolve(process.cwd(), "../../packages/cli/dist/cli.js"),
+  path.resolve(process.cwd(), "../cli/dist/cli.js"),
   "/app/cli/cli.mjs",
 ];
 
@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
       "Content-Type": "application/javascript; charset=utf-8",
       "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
       ETag: bundle.etag,
-      "X-Recap-CLI-Version": "0.2.0",
+      "X-Recap-CLI-Version": "1.0.0",
     },
   });
 }

@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { NormalizedEvent, ParserOptions } from "../types.js";
-import { redactText, sanitizeProjectName } from "../redact.js";
+import { sanitizeProjectName } from "../project-name.js";
 import { parseTimestamp, splitEnvPaths, streamJsonLines, toNumber, walkFiles } from "./fs-utils.js";
 
 /**
@@ -71,7 +71,7 @@ export async function parseCursor(opts: ParserOptions): Promise<NormalizedEvent[
         cacheReadTokens: 0,
         cacheWriteTokens: 0,
         isUserPrompt: isUser,
-        promptSnippet: isUser ? redactText(text, 120) : undefined,
+        text: isUser ? text : undefined,
         isEstimated: true,
       });
     });

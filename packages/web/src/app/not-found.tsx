@@ -2,24 +2,16 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen bg-[#09090B] text-white flex flex-col items-center justify-center px-5">
-      <div className="max-w-sm w-full space-y-5 text-center">
-        <div className="font-mono-tabular text-xs text-white/40">404</div>
-        <h1 className="text-2xl font-semibold tracking-tight">리캡을 찾을 수 없습니다</h1>
-        <p className="text-xs text-white/55 leading-relaxed">
-          링크가 잘못되었거나 작성자가 삭제한 리캡입니다.
-          <br />
-          This recap doesn&apos;t exist or has been deleted.
-        </p>
-        <div className="pt-2 flex items-center justify-center gap-3 text-xs">
-          <Link href="/" className="px-4 py-2.5 rounded-lg bg-white text-black font-medium hover:bg-white/90">
-            내 Recap 만들기
-          </Link>
-          <Link href="/demo/typical" className="px-4 py-2.5 rounded-lg bg-white/10 text-white hover:bg-white/15">
-            예시 보기
-          </Link>
-        </div>
-      </div>
-    </div>
+    <main className="min-h-screen break-keep p-6">
+      <h1 className="text-[clamp(38px,6.4vw,88px)] leading-tight font-extrabold tracking-tighter">찾을 수 없어요</h1>
+      <p className="mt-2 max-w-xl text-base">
+        주소가 잘못됐거나, 만든 사람이 지운 페이지예요.
+        <br />
+        This page does not exist, or its owner deleted it.
+      </p>
+      <Link href="/" className="mt-6 inline-flex min-h-11 items-center bg-[#111] px-5 text-base font-bold text-white">
+        첫 화면으로
+      </Link>
+    </main>
   );
 }

@@ -1,6 +1,5 @@
 import path from "node:path";
 import type { NormalizedEvent, ParserOptions } from "../types.js";
-import { redactText } from "../redact.js";
 import { parseTimestamp, splitEnvPaths, streamJsonLines, toNumber, walkFiles } from "./fs-utils.js";
 
 export async function parseAntigravity(opts: ParserOptions): Promise<NormalizedEvent[]> {
@@ -24,7 +23,9 @@ export async function parseAntigravity(opts: ParserOptions): Promise<NormalizedE
 
       const type = typeof rec.type === "string" ? rec.type : "";
       if (type === "USER_INPUT") {
-        const content = typeof rec.content === "string" ? rec.content : "";
+        const raw = typeof rec.content === "string" ? rec.content : "";
+        // The app wraps what was typed and adds its own notes after it.
+        const content = (/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(raw)?.[1] ?? raw).trim();
         if (content.trim()) {
           events.push({
             timestamp: ts,
@@ -37,7 +38,7 @@ export async function parseAntigravity(opts: ParserOptions): Promise<NormalizedE
             cacheReadTokens: 0,
             cacheWriteTokens: 0,
             isUserPrompt: true,
-            promptSnippet: redactText(content, 120),
+            text: content,
           });
         }
         return;
