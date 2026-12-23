@@ -4,3 +4,7 @@ packages:
 allowBuilds:
   esbuild: true
   sharp: true
+
+overrides:
+  esbuild: "^0.28.2"
+  "next>postcss": "^8.5.35"
