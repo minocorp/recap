@@ -1,7 +1,7 @@
 {
   "name": "@minocorp/recap",
-  "version": "0.1.0",
-  "description": "Collect local AI coding agent usage logs and publish your Recap.",
+  "version": "1.0.0",
+  "description": "Shows your year of talking to AI agents on your own computer.",
   "type": "module",
   "bin": {
     "recap": "./dist/cli.js"
@@ -11,14 +11,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
-  "dependencies": {
-    "@minocorp/recap-schema": "workspace:*",
-    "zod": "^3.24.2"
-  },
   "devDependencies": {
+    "@minocorp/recap-show": "workspace:*",
     "@types/node": "^22.13.10",
+    "esbuild": "^0.28.0",
     "tsup": "^8.4.0",
-    "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^3.1.1"
   }

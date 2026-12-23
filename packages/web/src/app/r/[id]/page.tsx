@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { formatCompactNumber } from "@minocorp/recap-schema";
+import { formatCompactNumber, redactHiddenFields } from "@minocorp/recap-schema";
 import { RecapExperience } from "@/components/recap-experience";
 import { getSiteOrigin } from "@/lib/origin";
 import { getRecapStore } from "@/lib/store";
@@ -52,5 +52,5 @@ export default async function SharedRecapPage({
 
   const shareUrl = `${getSiteOrigin()}/r/${id}`;
 
-  return <RecapExperience recap={record.data} recapId={id} shareUrl={shareUrl} />;
+  return <RecapExperience recap={redactHiddenFields(record.data)} recapId={id} shareUrl={shareUrl} />;
 }

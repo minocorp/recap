@@ -10,7 +10,8 @@ export interface NormalizedEvent {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   isUserPrompt?: boolean;
-  promptSnippet?: string;
+  /** What the person typed. It stays on this computer. */
+  text?: string;
   /** True when token counts are approximated from text length instead of exact API usage logs */
   isEstimated?: boolean;
 }

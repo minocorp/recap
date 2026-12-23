@@ -19,30 +19,15 @@ const jetbrainsMono = JetBrains_Mono({
 
 const siteOrigin = getSiteOrigin();
 
+const title = "Recap: 올해 AI 결산";
+const description = "몇 마디나 했는지, 토큰은 얼마나 썼는지, 뭘 하느라 그랬는지. 내 기록은 내 컴퓨터에서만 열려요.";
+
 export const metadata: Metadata = {
   metadataBase: new URL(siteOrigin),
-  title: {
-    default: "Recap — Your Year with AI",
-    template: "%s · Recap",
-  },
-  description:
-    "Compile local AI coding agent logs into a clean year-in-review story and Instagram / X share cards without uploading raw code or prompts.",
-  openGraph: {
-    type: "website",
-    siteName: "Recap",
-    title: "Recap — Your Year with AI",
-    description:
-      "Compile local AI coding agent logs into a clean year-in-review story and share cards.",
-    url: siteOrigin,
-    images: [{ url: "/api/recaps/demo-typical/og.png", width: 1200, height: 630 }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Recap — Your Year with AI",
-    description:
-      "Compile local AI coding agent logs into a clean year-in-review story and share cards.",
-    images: ["/api/recaps/demo-typical/og.png"],
-  },
+  title: { default: title, template: "%s · Recap" },
+  description,
+  openGraph: { type: "website", siteName: "Recap", title, description },
+  twitter: { card: "summary_large_image", title, description },
 };
 
 export default function RootLayout({
@@ -52,7 +37,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ko" className={`${notoSansKr.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen bg-[#09090B] text-white antialiased">{children}</body>
+      <body className="antialiased">{children}</body>
     </html>
   );
 }

@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { NormalizedEvent, ParserOptions } from "../types.js";
-import { redactText } from "../redact.js";
 import { parseTimestamp, splitEnvPaths, streamJsonLines, toNumber, walkFiles } from "./fs-utils.js";
 
 export async function parseGeminiCli(opts: ParserOptions): Promise<NormalizedEvent[]> {
@@ -61,7 +60,7 @@ function collectGeminiMessage(
         cacheReadTokens: 0,
         cacheWriteTokens: 0,
         isUserPrompt: true,
-        promptSnippet: redactText(text, 120),
+        text: text,
       });
     }
     return;

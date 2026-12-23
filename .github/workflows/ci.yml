@@ -51,5 +51,7 @@ jobs:
           curl -fsS http://localhost:3000/SKILL.md | grep -q 'cli.mjs'
           curl -fsS http://localhost:3000/cli.mjs -o /tmp/smoke-cli.mjs
           node /tmp/smoke-cli.mjs --version
-          curl -fsS http://localhost:3000/api/recaps/demo-typical/og.png -o /tmp/smoke-og.png
+          curl -fsS http://localhost:3000/ | grep -q '<h1'
+          curl -fsS http://localhost:3000/f/2026-1763-10.2B >/dev/null
+          curl -fsS http://localhost:3000/opengraph-image -o /tmp/smoke-og.png
           test -s /tmp/smoke-og.png

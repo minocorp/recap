@@ -1,58 +1,40 @@
 ---
 name: recap
-description: Compile the user's local AI coding agent usage for the year into a shareable Recap report and Instagram Story cards.
+description: Open the user's year of talking to AI agents (how much they said, tokens used, folders, busiest day) as an interactive page on their own computer.
 ---
 
-# Recap — Local AI Year-in-Review Skill
+# Recap
 
-Build the user's annual AI usage Recap in **3 clean steps**. Never upload raw chat transcripts, source code, secrets, or private repository names.
+Recap reads the user's local agent logs and opens their year in a browser. It runs only on their computer and uploads nothing.
 
-## Step 1: Collect Exact Metrics Locally
+## Steps
 
-Download and run the self-contained zero-dependency collector once to parse local AI agent logs (Claude Code, Codex CLI, Cursor, Antigravity, Gemini CLI, OpenCode, and optional ChatGPT/Claude exports) into deterministic numbers and a small redacted digest:
+1. Check that Node.js 20 or later is installed with `node --version`.
+2. Download the collector into a new folder:
 
-```bash
-RECAP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/recap.XXXXXX")
-curl -fsSL {{RECAP_ORIGIN}}/cli.mjs -o "$RECAP_DIR/cli.mjs"
-node "$RECAP_DIR/cli.mjs" collect --year {{RECAP_YEAR}} --out "$RECAP_DIR"
-```
+   ```bash
+   RECAP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/recap.XXXXXX")
+   curl -fsSL {{RECAP_ORIGIN}}/cli.mjs -o "$RECAP_DIR/recap.mjs"
+   ```
 
-- If the user wants to include a ChatGPT or Claude.ai export (`conversations.json`), pass `--export <path>`.
-- If the user collected drafts on multiple machines, merge them with `node "$RECAP_DIR/cli.mjs" merge <file1> <file2> --out "$RECAP_DIR/recap-draft.json"`.
-- **Do NOT manually scan or read raw `.jsonl` transcript files.** The collector already handles deduplication, caching math, and redaction.
+3. Run it **in the background**, because it keeps serving the page until it is stopped:
 
-This creates two files:
-1. `"$RECAP_DIR/recap-draft.json"` — exact quantitative stats matching Recap Schema `1.0`
-2. `"$RECAP_DIR/digest.md"` — a small redacted summary of agents, models, project hints, and stratified prompt samples
+   ```bash
+   node "$RECAP_DIR/recap.mjs" --year {{RECAP_YEAR}}
+   ```
 
-## Step 2: Add Grounded Summary & Confirm Privacy
+   It opens the browser by itself and prints an address such as `http://localhost:52011/…/`. Reading many gigabytes of logs takes a few seconds.
+4. Give the user the printed address. Tell them that it opens only on their computer, and that the page itself has the buttons for saving an image or copying a link.
 
-Read `"$RECAP_DIR/digest.md"` and write `"$RECAP_DIR/recap.json"` by copying `"$RECAP_DIR/recap-draft.json"` and adding:
+## Options
 
-1. **`breakdown.focusAreas`** (optional, 1–4 items, shares summing to ~100):
-   - Abstract private repository names into clean, share-safe work domains (e.g., `"클라우드 인프라 & 쿠버네티스"`, `"웹 프로덕트 & UI"`, with optional `labelEn`). Never include internal company or confidential repo names unless the user explicitly asks to keep them.
-2. **`narrative.observation`** (1–2 sentences matching the user's language, plus optional `narrative.observationEn`):
-   - Write a concise, grounded, factual observation of *how* they worked (e.g., agent shifts across the year, session rhythm, peak season).
-   - **Avoid** generic flattery, emojis, or overly dramatic titles.
+- `--year <YYYY>`: another year.
+- `--export <path>`: also include a ChatGPT or Claude.ai `conversations.json`.
+- `--no-open`: print the address without opening a browser.
+- `count`: only save token counts. Claude Code deletes its logs after 30 days, so running this once a month keeps the year's total complete. Counts are kept in `~/.recap` as numbers only.
 
-**Before uploading, ask the user once to confirm:**
-- Display handle (`profile.handle`)
-- Visibility toggles (`visibility.showCost`, `visibility.showFocusAreas`, `visibility.showHours`)
-- Whether to publish to `{{RECAP_ORIGIN}}` for a short share link (or keep `"$RECAP_DIR/recap.json"` local-only to open directly at `{{RECAP_ORIGIN}}`)
+## Rules
 
-## Step 3: Validate and Publish
-
-Once approved, validate and publish:
-
-```bash
-node "$RECAP_DIR/cli.mjs" validate "$RECAP_DIR/recap.json"
-node "$RECAP_DIR/cli.mjs" publish "$RECAP_DIR/recap.json" --endpoint {{RECAP_ORIGIN}}
-```
-
-- To update an existing link later: pass `--id <id> --token <manageToken>` to `publish`.
-- To delete a link later: run `node "$RECAP_DIR/cli.mjs" delete <id> --token <manageToken> --endpoint {{RECAP_ORIGIN}}` (or delete directly from `manageUrl` in the browser).
-
-Return to the user:
-1. **Owner edit & preview link** (`manageUrl` — lets them toggle cost/hours/focus, tweak text, or delete directly in the browser without leaking the token)
-2. **Public share link** (`url`) and **manage token** (`manageToken`)
-3. A brief 3-line summary of their totals, reminding them they can export 9:16 Instagram Story posters, White/Black transparent stickers, photo overlays, and 16:9 X/Slack cards right on the page.
+- Do not read the raw log files or the page's data yourself, and do not repeat what the user wrote. The collector does everything that is needed.
+- Do not upload, publish or send anything. The user decides what to share from the page.
+- Do not schedule `count` or change any settings unless the user asks.

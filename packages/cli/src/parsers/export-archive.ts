@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { NormalizedEvent, ParserOptions } from "../types.js";
-import { redactText } from "../redact.js";
 import { parseTimestamp, walkFiles } from "./fs-utils.js";
 
 /**
@@ -59,7 +58,7 @@ export async function parseExportArchive(opts: ParserOptions): Promise<Normalize
             cacheReadTokens: 0,
             cacheWriteTokens: 0,
             isUserPrompt: author === "user",
-            promptSnippet: author === "user" ? redactText(text, 120) : undefined,
+            text: author === "user" ? text : undefined,
             isEstimated: true,
           });
         }
@@ -88,7 +87,7 @@ export async function parseExportArchive(opts: ParserOptions): Promise<Normalize
             cacheReadTokens: 0,
             cacheWriteTokens: 0,
             isUserPrompt: isHuman,
-            promptSnippet: isHuman ? redactText(text, 120) : undefined,
+            text: isHuman ? text : undefined,
             isEstimated: true,
           });
         }

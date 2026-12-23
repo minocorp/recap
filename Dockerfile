@@ -7,6 +7,7 @@ FROM base AS builder
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/schema/package.json ./packages/schema/
+COPY packages/show/package.json ./packages/show/
 COPY packages/cli/package.json ./packages/cli/
 COPY packages/web/package.json ./packages/web/
 RUN pnpm install --frozen-lockfile
@@ -26,7 +27,7 @@ RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
 COPY --from=builder --chown=nextjs:nodejs /app/packages/web/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/packages/web/.next/static ./packages/web/.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/skill ./skill
-COPY --from=builder --chown=nextjs:nodejs /app/packages/cli/dist-standalone/cli.js ./cli/cli.mjs
+COPY --from=builder --chown=nextjs:nodejs /app/packages/cli/dist/cli.js ./cli/cli.mjs
 
 RUN mkdir -p /app/packages/web/.next/cache /data/recaps && chown -R nextjs:nodejs /app/packages/web/.next/cache /data
 

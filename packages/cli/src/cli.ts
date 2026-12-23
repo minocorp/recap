@@ -1,330 +1,134 @@
 #!/usr/bin/env node
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { RecapSchema, formatCompactNumber, formatUsd, sanitizeHandle } from "@minocorp/recap-schema";
-import { aggregateEvents, mergeRecaps } from "./aggregate.js";
-import { parseAntigravity } from "./parsers/antigravity.js";
-import { parseClaudeCode } from "./parsers/claude-code.js";
-import { parseCodex } from "./parsers/codex.js";
-import { parseCursor } from "./parsers/cursor.js";
-import { parseExportArchive } from "./parsers/export-archive.js";
-import { parseGeminiCli } from "./parsers/gemini-cli.js";
-import { collectGitStats } from "./parsers/git.js";
-import { parseOpenCode } from "./parsers/opencode.js";
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
+import { readYear } from "./record.js";
+import { scan, type LogFile } from "./scan.js";
 
-export const CLI_VERSION = "0.2.0";
+export const CLI_VERSION = "1.0.0";
+const SITE = "https://recap.minocorp.io";
+
+const ko = Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ko") || /^ko/.test(process.env.LC_ALL ?? process.env.LANG ?? "");
+const say = (korean: string, english: string) => console.log(ko ? korean : english);
 
 function parseArgs(argv: string[]) {
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
-    if (arg === "-v" || arg === "--version") {
-      flags.version = true;
-    } else if (arg === "-h" || arg === "--help") {
-      flags.help = true;
-    } else if (arg.startsWith("--")) {
-      const eqIdx = arg.indexOf("=");
-      if (eqIdx > -1) {
-        flags[arg.slice(2, eqIdx)] = arg.slice(eqIdx + 1);
-      } else {
-        const next = argv[i + 1];
-        if (next && !next.startsWith("--")) {
-          flags[arg.slice(2)] = next;
-          i += 1;
-        } else {
-          flags[arg.slice(2)] = true;
-        }
-      }
-    } else {
-      positional.push(arg);
-    }
+    if (arg === "-v") flags.version = true;
+    else if (arg === "-h") flags.help = true;
+    else if (arg.startsWith("--")) {
+      const at = arg.indexOf("=");
+      const next = argv[i + 1];
+      if (at > -1) flags[arg.slice(2, at)] = arg.slice(at + 1);
+      else if (next && !next.startsWith("-") && !["no-open", "version", "help"].includes(arg.slice(2))) flags[arg.slice(2)] = argv[++i]!;
+      else flags[arg.slice(2)] = true;
+    } else positional.push(arg);
   }
   return { positional, flags };
 }
 
-function printHelp() {
-  console.log(`Recap CLI v${CLI_VERSION} — Collect local AI usage logs and publish your Recap
+const HELP = `Recap v${CLI_VERSION}: your year of talking to AI agents, shown on your own computer.
 
 Usage:
-  recap collect [options]
-    --year <YYYY>         Target year (default: current year)
-    --out <dir>           Output directory (default: /tmp/recap)
-    --handle <name>       Display handle (default: OS username)
-    --locale <ko|en>      Default locale (default: ko)
-    --export <path>       Optional ChatGPT / Claude.ai conversations.json path
-    --git <dir1,dir2>     Optional workspace roots for git commit summary
-    --no-prompts          Omit redacted prompt snippets from digest.md
+  node recap.mjs                      Read your logs and open your year in a browser
+    --year <YYYY>                     Year to show (default: the latest one in your logs)
+    --export <path>                   Add a ChatGPT or Claude.ai conversations.json
+    --no-open                         Print the address instead of opening a browser
+    --port <n>                        Use a fixed port
 
-  recap merge <file1> <file2> [...] --out <merged.json>
-    Combine drafts collected across multiple machines
+  node recap.mjs count                Only save token counts, without opening anything
 
-  recap validate <file>
-    Validate a recap.json file against Recap Schema 1.0
+  node recap.mjs delete <id> --token <manageToken>
+                                      Delete a recap published with an older version
 
-  recap publish <file> [--endpoint <url>] [--id <id> --token <manageToken>]
-    Upload recap.json (or update an existing recap when --id and --token are set)
+Reads Claude Code, Codex, Cursor, Gemini CLI, Antigravity and OpenCode logs.
+Your messages are never uploaded. Token counts are kept in ~/.recap as numbers only,
+because Claude Code deletes its logs after 30 days.
+`;
 
-  recap delete <id> --token <manageToken> [--endpoint <url>]
-    Permanently delete a published recap
-
-  recap --version
-`);
+function siteOf(flags: Record<string, string | boolean>): string {
+  const raw = String(flags.site ?? flags.endpoint ?? process.env.RECAP_SITE_URL ?? SITE);
+  const url = URL.canParse(raw) ? new URL(raw) : null;
+  if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) throw new Error(`Not a web address: ${raw}`);
+  return url.origin;
 }
 
-function resolveEndpoint(flags: Record<string, string | boolean>): string {
-  const raw = String(flags.endpoint ?? process.env.RECAP_API_URL ?? "http://localhost:3000").replace(/\/+$/, "");
-  let parsed: URL;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    throw new Error(`Invalid endpoint URL: ${raw}`);
-  }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error(`Unsupported endpoint protocol: ${parsed.protocol}`);
-  }
-  return parsed.toString().replace(/\/+$/, "");
+function whole(value: string | boolean | undefined, name: string, min: number, max: number): number | undefined {
+  if (value === undefined) return undefined;
+  const n = Number(value);
+  if (typeof value !== "string" || !Number.isInteger(n) || n < min || n > max) throw new Error(`--${name} must be a whole number from ${min} to ${max}.`);
+  return n;
 }
 
-async function runCollect(flags: Record<string, string | boolean>) {
-  const year = Number(flags.year ?? new Date().getFullYear());
-  if (!Number.isInteger(year) || year < 2020 || year > 2100) {
-    throw new Error(`Invalid --year value: ${String(flags.year)}`);
-  }
-  const outDir = path.resolve(String(flags.out ?? "/tmp/recap"));
-  const handle = sanitizeHandle(String(flags.handle ?? os.userInfo().username ?? "me"));
-  const locale = flags.locale === "en" ? "en" : "ko";
-  const exportPath = typeof flags.export === "string" ? path.resolve(flags.export) : undefined;
-  const includePromptSamples = !flags["no-prompts"];
-  const gitRoots =
-    typeof flags.git === "string"
-      ? flags.git
-          .split(",")
-          .map((d) => path.resolve(d.trim()))
-          .filter(Boolean)
-      : [];
-
-  const homeDir = os.homedir();
-  const parserOpts = { year, homeDir, exportPath };
-
-  const [claude, codex, gemini, antigravity, opencode, cursor, exported, git] = await Promise.all([
-    parseClaudeCode(parserOpts),
-    parseCodex(parserOpts),
-    parseGeminiCli(parserOpts),
-    parseAntigravity(parserOpts),
-    parseOpenCode(parserOpts),
-    parseCursor(parserOpts),
-    parseExportArchive(parserOpts),
-    collectGitStats(gitRoots, year),
-  ]);
-
-  const events = [...claude, ...codex, ...gemini, ...antigravity, ...opencode, ...cursor, ...exported];
-  const { recap, digestMarkdown } = aggregateEvents({
-    events,
+async function read(flags: Record<string, string | boolean>) {
+  const year = whole(flags.year, "year", 2020, 2100);
+  if (flags.export === true) throw new Error("--export needs a path.");
+  const live = process.stdout.isTTY;
+  say("기록을 읽고 있어요.", "Reading your logs.");
+  const record = await readYear({
+    home: os.homedir(),
     year,
-    handle,
-    locale,
-    git,
-    includePromptSamples,
+    exportPath: typeof flags.export === "string" ? path.resolve(flags.export) : undefined,
+    keepIn: path.join(os.homedir(), ".recap"),
+    onProgress: live ? (share) => process.stdout.write(`\r${Math.floor(share * 100)}% `) : undefined,
   });
-
-  await mkdir(outDir, { recursive: true });
-  const draftPath = path.join(outDir, "recap-draft.json");
-  const digestPath = path.join(outDir, "digest.md");
-
-  await Promise.all([
-    writeFile(draftPath, `${JSON.stringify(recap, null, 2)}\n`, "utf8"),
-    writeFile(digestPath, digestMarkdown, "utf8"),
-  ]);
-
-  console.log(
-    JSON.stringify(
-      {
-        cliVersion: CLI_VERSION,
-        year,
-        draftPath,
-        digestPath,
-        eventsParsed: events.length,
-        sources: recap.sources,
-        totalTokens: recap.tokens.total,
-        totalTokensCompact: formatCompactNumber(recap.tokens.total),
-        estimatedApiCost: formatUsd(recap.tokens.estimatedApiCostUsd),
-        activeDays: recap.activity.activeDays,
-        sessions: recap.activity.totalSessions,
-      },
-      null,
-      2,
-    ),
-  );
+  if (live) process.stdout.write("\r     \r");
+  return record;
 }
 
-async function runMerge(files: string[], flags: Record<string, string | boolean>) {
-  if (files.length < 2) {
-    console.error("Error: provide at least 2 recap JSON files to merge.");
-    process.exit(1);
+async function show(flags: Record<string, string | boolean>) {
+  const site = siteOf(flags);
+  const port = whole(flags.port, "port", 1, 65535);
+  const record = await read(flags);
+  if (!record.rows.length) {
+    say(`${record.year}년 기록을 찾지 못했어요.`, `No messages found for ${record.year}.`);
+    process.exitCode = 1;
+    return;
   }
-  const parsedList = [];
-  for (const f of files) {
-    const raw = JSON.parse(await readFile(path.resolve(f), "utf8"));
-    const parsed = RecapSchema.safeParse(raw);
-    if (!parsed.success) {
-      console.error(`Invalid recap JSON (${f}):`, parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
-      process.exit(1);
-    }
-    parsedList.push(parsed.data);
-  }
-
-  const merged = mergeRecaps(parsedList, {
-    handle: typeof flags.handle === "string" ? flags.handle : undefined,
-    locale: flags.locale === "en" ? "en" : flags.locale === "ko" ? "ko" : undefined,
-  });
-
-  const outPath = path.resolve(String(flags.out ?? "/tmp/recap/recap-merged.json"));
-  await mkdir(path.dirname(outPath), { recursive: true });
-  await writeFile(outPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
-
-  console.log(
-    JSON.stringify(
-      {
-        mergedFiles: files.length,
-        outPath,
-        totalTokensCompact: formatCompactNumber(merged.tokens.total),
-        activeDays: merged.activity.activeDays,
-        sources: merged.sources,
-      },
-      null,
-      2,
-    ),
-  );
+  const { openBrowser, serve } = await import("./serve.js");
+  const { url } = await serve(record, { site, port });
+  if (!flags["no-open"]) openBrowser(url);
+  console.log(`\n  ${url}\n`);
+  say("이 컴퓨터에서만 열려요. 다 봤으면 Ctrl+C로 닫으세요.", "It only opens on this computer. Press Ctrl+C when you are done.");
+  say("Claude Code는 30일 지난 기록을 지워요. 한 달에 한 번 열어두면 토큰을 이어서 세요.", "Claude Code deletes logs after 30 days. Open this once a month to keep counting tokens.");
 }
 
-async function runValidate(filePath: string | undefined) {
-  if (!filePath) {
-    console.error("Error: missing file path. Usage: recap validate <recap.json>");
-    process.exit(1);
-  }
-  const raw = JSON.parse(await readFile(path.resolve(filePath), "utf8"));
-  const parsed = RecapSchema.safeParse(raw);
-  if (!parsed.success) {
-    console.error("Schema validation failed:");
-    for (const issue of parsed.error.issues) {
-      console.error(`  - ${issue.path.join(".") || "(root)"}: ${issue.message}`);
-    }
-    process.exit(1);
-  }
-  console.log(
-    JSON.stringify(
-      {
-        valid: true,
-        handle: parsed.data.profile.handle,
-        year: parsed.data.year,
-        totalTokens: formatCompactNumber(parsed.data.tokens.total),
-        activeDays: parsed.data.activity.activeDays,
-      },
-      null,
-      2,
-    ),
-  );
-}
-
-async function runPublish(filePath: string | undefined, flags: Record<string, string | boolean>) {
-  if (!filePath) {
-    console.error("Error: missing file path. Usage: recap publish <recap.json> [--endpoint <url>]");
-    process.exit(1);
-  }
-  const raw = JSON.parse(await readFile(path.resolve(filePath), "utf8"));
-  const parsed = RecapSchema.safeParse(raw);
-  if (!parsed.success) {
-    console.error("Schema validation failed before publish:");
-    for (const issue of parsed.error.issues) {
-      console.error(`  - ${issue.path.join(".") || "(root)"}: ${issue.message}`);
-    }
-    process.exit(1);
-  }
-
-  const base = resolveEndpoint(flags);
-  const existingId = typeof flags.id === "string" ? flags.id : undefined;
-  const token = typeof flags.token === "string" ? flags.token : undefined;
-
-  if (existingId && !token) {
-    console.error("Error: --token is required when updating an existing --id.");
-    process.exit(1);
-  }
-
-  const url = existingId ? `${base}/api/recaps/${encodeURIComponent(existingId)}` : `${base}/api/recaps`;
-  const method = existingId ? "PUT" : "POST";
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const res = await fetch(url, {
-    method,
-    headers,
-    body: JSON.stringify(parsed.data),
-    signal: AbortSignal.timeout(20_000),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    console.error(`Publish failed (${res.status}): ${errText}`);
-    process.exit(1);
-  }
-
-  const body = (await res.json()) as Record<string, unknown>;
-  console.log(JSON.stringify(body, null, 2));
-}
-
-async function runDelete(id: string | undefined, flags: Record<string, string | boolean>) {
-  const token = typeof flags.token === "string" ? flags.token : undefined;
-  if (!id || !token) {
-    console.error("Error: Usage: recap delete <id> --token <manageToken> [--endpoint <url>]");
-    process.exit(1);
-  }
-  const base = resolveEndpoint(flags);
-  const res = await fetch(`${base}/api/recaps/${encodeURIComponent(id)}`, {
+async function remove(id: string | undefined, flags: Record<string, string | boolean>) {
+  if (!id || typeof flags.token !== "string") throw new Error("Usage: node recap.mjs delete <id> --token <manageToken>");
+  const res = await fetch(`${siteOf(flags)}/api/recaps/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${flags.token}` },
     signal: AbortSignal.timeout(15_000),
   });
-  if (!res.ok) {
-    const errText = await res.text();
-    console.error(`Delete failed (${res.status}): ${errText}`);
-    process.exit(1);
-  }
-  console.log(JSON.stringify(await res.json(), null, 2));
+  if (!res.ok) throw new Error(`Could not delete it (${res.status}): ${await res.text()}`);
+  say("지웠어요.", "Deleted.");
 }
 
 async function main() {
   const { positional, flags } = parseArgs(process.argv.slice(2));
-  if (flags.version) {
-    console.log(CLI_VERSION);
-    return;
-  }
-
-  const cmd = positional[0];
-  if (!cmd || cmd === "help" || flags.help) {
-    printHelp();
-    return;
-  }
-
-  if (cmd === "collect") {
-    await runCollect(flags);
-  } else if (cmd === "merge") {
-    await runMerge(positional.slice(1), flags);
-  } else if (cmd === "validate") {
-    await runValidate(positional[1]);
-  } else if (cmd === "publish") {
-    await runPublish(positional[1], flags);
-  } else if (cmd === "delete") {
-    await runDelete(positional[1], flags);
-  } else {
-    console.error(`Unknown command: ${cmd}`);
-    printHelp();
-    process.exit(1);
+  const command = positional[0];
+  if (flags.version) console.log(CLI_VERSION);
+  else if (flags.help || command === "help") console.log(HELP);
+  else if (!command) await show(flags);
+  else if (command === "count") {
+    const { year, tokens } = await read(flags);
+    console.log(JSON.stringify({ year, tokens: tokens?.total ?? 0 }));
+  } else if (command === "delete") await remove(positional[1], flags);
+  else {
+    console.error(HELP);
+    process.exitCode = 1;
   }
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
-});
+if (isMainThread) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  });
+} else {
+  // Large logs are read by several copies of this file at once.
+  const { recapScan, home } = workerData as { recapScan: LogFile[]; home: string };
+  void scan(recapScan, home, () => parentPort?.postMessage("file")).then((found) => parentPort?.postMessage(found));
+}
